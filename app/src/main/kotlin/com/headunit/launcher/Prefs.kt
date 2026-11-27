@@ -465,6 +465,7 @@ internal object PreferenceKeys {
     const val RESUME = "resume"
     const val ROADFAM = "roadfam"
     const val ROUTE_ECO = "route_eco"
+    const val ROUTE_SHORTEST = "route_shortest"
     const val PREFER_SIMPLE = "prefer_simple"
     const val ROUTEBACK = "routeback"
     const val ROUTEBAR = "routebar"

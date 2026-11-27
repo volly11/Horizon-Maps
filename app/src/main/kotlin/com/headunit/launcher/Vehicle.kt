@@ -23,6 +23,8 @@ object Vehicle {
     @Volatile var topSpeedMs = 0.0
     /** Valhalla's soft preference for higher-class roads; online providers do not currently support this setting. */
     @Volatile var preferMainRoads = false
+    /** Shortest distance instead of fastest (Valhalla's quasi-shortest costing; TomTom's routeType=shortest). Mapbox has no shortest mode, and lorry routes keep the fastest costing. */
+    @Volatile var shortest = false
     /** Keeping off motorways on this trip (set with the route's other choices): offline routes keep off them too (#413). */
     @Volatile var avoidMotorways = false
     fun topMs(): Double = topSpeedMs
@@ -39,6 +41,7 @@ object Vehicle {
         axleT10 = prefs.i(PreferenceKeys.LORRY_AXLE, 115).coerceIn(10, 300)
         hazmat = prefs.b(PreferenceKeys.LORRY_HAZMAT, false)
         preferMainRoads = prefs.b(PreferenceKeys.PREFER_MAIN_ROADS, false)
+        shortest = prefs.b(PreferenceKeys.ROUTE_SHORTEST, false)
         val top = prefs.i(PreferenceKeys.TOP_SPEED, 0)
         topSpeedMs = if (top <= 0) 0.0 else if (prefs.s(PreferenceKeys.TOP_SPEED_UNIT, "mph") == "mph") top * 0.44704 else top / 3.6
     }
@@ -76,6 +79,8 @@ object Vehicle {
             req.put("costing", "auto")
             val options = JSONObject()
             if (topKmh > 0) options.put("top_speed", topKmh)
+            // (shortest distance: Valhalla's quasi-shortest auto costing — the fastest route can run far longer round the main roads: Minya al-Qamh, 3959 m fastest vs 2475 m shortest for the same trip, only 46 s slower)
+            if (shortest) options.put("shortest", true)
             // (avoiding motorways: Valhalla's strongest "keep off highways"; it still takes one where there's no other way)
             if (avoidMotorways) options.put("use_highways", 0.0)
             else OfflineRoadPreference.useHighways(preferMainRoads)?.let { options.put("use_highways", it) }

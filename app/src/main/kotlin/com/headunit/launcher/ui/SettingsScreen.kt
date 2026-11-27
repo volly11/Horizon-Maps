@@ -678,6 +678,7 @@ private fun RoutesSection(prefs: Prefs, engine: NavEngine) {
     }
     SGroup(L.t("Choosing a route")) {
         SToggle(prefs, L.t("Eco routes"), "route_eco", false, L.t("Fuel-efficient instead of fastest"))
+        SToggle(prefs, L.t("Shortest route"), PreferenceKeys.ROUTE_SHORTEST, false, L.t("Shortest distance instead of fastest, even if it takes longer and uses smaller streets. Offline and TomTom only; Mapbox stays fastest"))
         SToggle(prefs, L.t("Prefer simpler routes"), "prefer_simple", true, L.t("When a route is only a minute or so slower but has far fewer turns, it's picked first (labelled Simplest). Off always picks the fastest"))
         SToggle(prefs, L.t("Prefer main roads"), PreferenceKeys.PREFER_MAIN_ROADS, false,
             L.t("Keeps to main roads rather than residential streets and lanes, even if it takes a few minutes longer (labelled Main roads). Online, it picks from the routes Mapbox offers; offline car routes favour bigger roads"))

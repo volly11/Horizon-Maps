@@ -417,9 +417,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         val chosen = when (prefs.s(PreferenceKeys.DATAPROV, "auto")) {
             "tomtom" -> if (hasKey) "tomtom" else if (hasMapbox) "mapbox" else ""
             "mapbox" -> if (hasMapbox) "mapbox" else if (hasKey) "tomtom" else ""
-            // (eco routes are TomTom's: Mapbox has none, so with Eco routes on and a TomTom key, TomTom plans them)
+            // (eco and shortest routes are TomTom's: Mapbox has neither, so with either on and a TomTom key, TomTom plans them)
             // (Avoid car trains: TomTom leaves them out properly; Mapbox's routes can't, Resul9704 #176)
-            else -> if ((prefs.b(PreferenceKeys.ROUTE_ECO, false) || prefs.b(PreferenceKeys.AVOID_TRAIN, false)) && hasKey) "tomtom"
+            else -> if ((prefs.b(PreferenceKeys.ROUTE_ECO, false) || prefs.b(PreferenceKeys.ROUTE_SHORTEST, false) || prefs.b(PreferenceKeys.AVOID_TRAIN, false)) && hasKey) "tomtom"
                 else if (prefs.mapSource() == "mapbox" && hasMapbox) "mapbox" else if (hasKey) "tomtom" else if (hasMapbox) "mapbox" else ""
         }
         // the chosen one isn't working right now (its limit reached, the key refused, an outage): the other one meanwhile
@@ -545,7 +545,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                           askBoth: Boolean = false, simple: Boolean = false): List<Route> {
         val rs = netRoutesRaw(from, to, alternatives, departAtMs, via, headingDeg, quick, askBoth)
         // (Settings > Routes > Prefer simpler routes off: the quickest always comes first)
-        if (!simple || rs.size < 2 || prefs.b(PreferenceKeys.ROUTE_ECO, false)) return rs
+        // (a shortest route is asked for as shortest: "simpler" or "main roads" must not swap it for a longer one, as eco already isn't)
+        if (!simple || rs.size < 2 || prefs.b(PreferenceKeys.ROUTE_ECO, false) || prefs.b(PreferenceKeys.ROUTE_SHORTEST, false)) return rs
         var out = if (prefs.b(PreferenceKeys.PREFER_SIMPLE, true)) simplerFirst(rs) else rs
         out = mainRoadsFirst(out)
         if (out.first() !== rs.first() && out.first().from.isNotBlank()) lastRouteProvider = out.first().from
@@ -589,7 +590,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                              askBoth: Boolean): List<Route> {
         val now = System.currentTimeMillis()
         val both = askBoth && !quick && !frugal && hasKey && hasMapbox && refusedKey != apiKey && prefs.s(PreferenceKeys.DATAPROV, "auto") == "auto" &&
-            !prefs.b(PreferenceKeys.ROUTE_ECO, false) && !prefs.b(PreferenceKeys.AVOID_TRAIN, false) && now >= ttDownUntil && now >= mbDownUntil
+            !prefs.b(PreferenceKeys.ROUTE_ECO, false) && !prefs.b(PreferenceKeys.ROUTE_SHORTEST, false) && !prefs.b(PreferenceKeys.AVOID_TRAIN, false) && now >= ttDownUntil && now >= mbDownUntil
         if (!both) return withBackup { p -> lastRouteProvider = p; routesFrom(p, from, to, alternatives, departAtMs, via, headingDeg, quick) }
         val mainP = provider
         val otherP = if (mainP == "mapbox") "tomtom" else "mapbox"
@@ -3116,7 +3117,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (prefs.b(PreferenceKeys.AVOID_TRAIN, false)) "carTrains" else null,
             if (prefs.b(PreferenceKeys.AVOID_UNPAVED, true)) "unpavedRoads" else null,
         )
-        TomTomRest.routeType = if (prefs.b(PreferenceKeys.ROUTE_ECO, false)) "eco" else "fastest"
+        TomTomRest.routeType = if (prefs.b(PreferenceKeys.ROUTE_SHORTEST, false)) "shortest" else if (prefs.b(PreferenceKeys.ROUTE_ECO, false)) "eco" else "fastest"
         // electric: TomTom's eco route for an electric car uses the least battery, from how much the car uses at different speeds
         TomTomRest.evParams = if (isEv && prefs.b(PreferenceKeys.ROUTE_ECO, false)) {
             val k = evKwhPerKm() * 100.0
@@ -3700,7 +3701,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         if (haveOffline && (!hasOnline || !online())) return@withContext offlineRoutes(from, to, viaPts, hd) to true
         val now = System.currentTimeMillis()
         val race = hasKey && hasMapbox && refusedKey != apiKey && prefs.s(PreferenceKeys.DATAPROV, "auto") == "auto" && !Vehicle.lorry &&
-            !prefs.b(PreferenceKeys.ROUTE_ECO, false) && !prefs.b(PreferenceKeys.AVOID_TRAIN, false) && now >= ttDownUntil && now >= mbDownUntil
+            !prefs.b(PreferenceKeys.ROUTE_ECO, false) && !prefs.b(PreferenceKeys.ROUTE_SHORTEST, false) && !prefs.b(PreferenceKeys.AVOID_TRAIN, false) && now >= ttDownUntil && now >= mbDownUntil
         if (race) {
             val ch = kotlinx.coroutines.channels.Channel<Pair<String, List<Route>>>(2)
             val jobs = listOf("tomtom", "mapbox").map { p ->
@@ -7473,24 +7474,31 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             val tail = if (arriving || cur.street.isBlank() || !prefs.b(PreferenceKeys.VOICE_ROADS, true)) "" else L.t(" onto {0}", cur.street)
             val lane = if (laneAdv != null) ". $laneAdv" else ""
             if (onRoad.isNotBlank()) tripRoads.add(onRoad)
+            // a turn Valhalla reports where the road only carries straight on (a street name changing, or a gentle bend): saying
+            // "turn left/right" there is a phantom instruction — Minya al-Qamh, "turn right onto Souq Al Athnain Street" for a
+            // 4 m stretch at +0.5°, "turn right onto Al Hadadin Street" at -8.2°. The card still shows it; only the voice skips it.
+            val phantom = !arriving && straightOnTurn(r, cur)
+            val nextPhantom = nxt != null && !arriving && straightOnTurn(r, nxt)
             // smarter voice: junction numbers, sign destinations and the next move when it follows quickly
-            val phrase0 = if (arriving) word else smartPhrase(cur, nxt, word, tail)
+            val phrase0 = if (arriving) word else smartPhrase(cur, nxt, word, tail, nextPhantom)
             // "At the traffic lights, turn right onto Smith Street" in place of the distance, when the turn is at the lights
             val lmPhrase = when (lm) { 1 -> L.t("At the traffic lights, {0}", phrase0); 2 -> L.t("At the second set of lights, {0}", phrase0); 3 -> L.t("At the stop sign, {0}", phrase0); else -> "" }
             val phrase = phrase0
             // on roads you drive a lot the early heads-ups are skipped and the main one comes a little later
             val familiar = prefs.b(PreferenceKeys.SMARTVOICE, true) && onRoad.isNotBlank() && (roadFam[onRoad] ?: 0) >= 6
             val fFrom = if (familiar) 330.0 else 520.0
-            // a heads-up well ahead on fast roads, then the main call-out, then the final one at the junction
+            // a heads-up well ahead on fast roads, then the main call-out, then the final one right at the junction (20–25 m out,
+            // like Radar Bot: the old final call at 120 m came while the turn was still a way off)
             // (the early heads-up names just this turn: the one after it was said three times over, from 1.5 km out)
-            if (!familiar && d <= 1700 && d > 1100 && p0Speed() > 18.0 && !arriving && said.add("${sk}e"))
+            if (!phantom && !familiar && d <= 1700 && d > 1100 && p0Speed() > 18.0 && !arriving && said.add("${sk}e"))
                 speak(L.t("In {0}, {1}", Geo.spoken(d, imperial), smartPhrase(cur, null, word, tail)))
-            if (d <= fFrom && d > 200 && said.add("${sk}f"))
+            if (!phantom && d <= fFrom && d > 200 && said.add("${sk}f"))
                 speak(if (lmPhrase.isNotEmpty()) lmPhrase + lane else if (arriving) L.t("In {0}, you will arrive", Geo.spoken(d, imperial)) + (if (side.isNotEmpty()) ". " + L.t("Your destination is on the $side") else "") else L.t("In {0}, {1}", Geo.spoken(d, imperial), phrase) + lane)
             // (the last call, close to it: just what to do, not the road names and signs again if the call before had them: they were
             // spoken three times over, "towards Josep Street, Josep Street…", then again at the junction)
+            // (arriving keeps its old 120 m call: only turns move to 20–25 m)
             val finalPhrase = if (said.contains("${sk}f") || said.contains("${sk}e")) smartPhrase(cur, null, word, "", brief = true) else phrase
-            if (d <= 120 && said.add("${sk}n"))
+            if (!phantom && d <= (if (arriving) 120.0 else 25.0) && said.add("${sk}n"))
                 speak(if (arriving) (if (side.isNotEmpty()) L.t("Your destination is on the $side") else L.t("You have arrived")) else if (lmPhrase.isNotEmpty()) lmPhrase else finalPhrase.replaceFirstChar { it.uppercase() })
         }
         // a route that stops short of the destination (the downloaded map ran out): at its end, plan on from here instead
@@ -7864,7 +7872,29 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     private var lmKey = ""
     private var lmVal = 0
 
-    private fun smartPhrase(cur: Step, nxt: Step?, word: String, tail: String, brief: Boolean = false): String {
+    /** Heading change in degrees (+ = right) at [off] metres along [r], from the road about 25 m either side. Null when the shape is too short there to tell. */
+    private fun turnAngleAt(r: Route, off: Double): Double? {
+        val pts = r.pts; val cum = r.cum
+        if (pts.size < 3 || cum.size != pts.size || cum.isEmpty()) return null
+        fun at(target: Double): LL {
+            val t = target.coerceIn(0.0, cum.last())
+            val i = cum.binarySearch(t).let { if (it < 0) -it - 1 else it }.coerceIn(0, pts.size - 1)
+            return pts[i]
+        }
+        val a = at(off - 25.0); val b = at(off); val c = at(off + 25.0)
+        if (Geo.dist(a, b) < 5.0 || Geo.dist(b, c) < 5.0) return null
+        return ((Geo.bearing(b, c) - Geo.bearing(a, b) + 540.0) % 360.0) - 180.0
+    }
+
+    /** A turn instruction where the road only carries straight on: Valhalla reports a turn at a street-name change or a gentle bend even when the heading barely changes (measured +0.5° to -11.4° in Minya al-Qamh, against -23° for a real gentle fork onto Sayed Marei Street). Roundabouts, exits, ramps and U-turns are real junctions however shallow they look, so only turn/bear manoeuvres count. */
+    private fun straightOnTurn(r: Route, s: Step): Boolean {
+        val m = s.maneuver.uppercase()
+        if (!(m.contains("TURN") || m.contains("SHARP") || m.contains("BEAR"))) return false
+        val a = turnAngleAt(r, s.off) ?: return false
+        return abs(a) < 20.0
+    }
+
+    private fun smartPhrase(cur: Step, nxt: Step?, word: String, tail: String, nextStraightOn: Boolean = false, brief: Boolean = false): String {
         if (brief) {
             // (just the move, with the junction or exit number where there is one)
             val m0 = cur.maneuver.uppercase()
@@ -7890,7 +7920,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // "then …" only when the next move really follows straight after (about 10 seconds on, at least 200 m, at most 450 m): it was
         // added whenever the next turn was within 450 m, so a roundabout well after the turn was announced again and again
         val thenWithin = (p0Speed() * 10.0).coerceIn(200.0, 450.0)
-        if (nxt != null && nxt.off - cur.off in 1.0..thenWithin && !nxt.maneuver.uppercase().startsWith("ARRIVE")) {
+        if (nxt != null && !nextStraightOn && nxt.off - cur.off in 1.0..thenWithin && !nxt.maneuver.uppercase().startsWith("ARRIVE")) {
             val target = signRefs(nxt.sign).firstOrNull() ?: nxt.street
             val forWhat = when {
                 target.isBlank() || !sayRoads -> ""
