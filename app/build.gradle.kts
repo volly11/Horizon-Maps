@@ -18,7 +18,10 @@ android {
         minSdk = 26
         targetSdk = 36
         // each GitHub build gets a higher version number, so Android always treats a new APK as an update
-        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        // HORIZON_RUN_NUMBER overrides GITHUB_RUN_NUMBER (a fresh fork's run counter restarts at 1);
+        // this fork builds as run 1042 -> versionCode 1142, versionName 1.0.1042.
+        val run = System.getenv("HORIZON_RUN_NUMBER")?.toIntOrNull()
+            ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 100 + run
         versionName = "1.0.$run"
         resValue("string", "app_name", "Horizon Nav")

@@ -37,6 +37,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # fork build number: upstream is 1.0.1041 (vc1141); this fork builds as run 1042 -> vc1142
+    env:
+      HORIZON_RUN_NUMBER: "1042"
 
     steps:
       - uses: actions/checkout@v5
@@ -174,6 +177,10 @@ jobs:
       - name: Run public release unit tests
         working-directory: ${{ env.PROJECT_DIR }}
         run: gradle :app:testPublicReleaseUnitTest
+
+      - name: Build public debug APK (compile gate)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle :app:assemblePublicDebug
 
       - name: Build release APK
         working-directory: ${{ env.PROJECT_DIR }}
