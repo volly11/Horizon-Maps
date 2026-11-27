@@ -908,6 +908,7 @@ private fun AlertsSection(prefs: Prefs, engine: NavEngine) {
         if (prefs.b("incidents", true)) SToggle(prefs, L.t("Roadworks warnings"), "roadworkswarn", true, L.t("Turn off to stop the warning line and voice for roadworks. Accidents and closures still warn"))
         SToggle(prefs, L.t("Wrong-way warning"), "wrongway", true, L.t("If you turn the wrong way into a one-way street"))
         SToggle(prefs, L.t("Speed bumps"), "bumps", true)
+        SToggle(prefs, L.t("My speed bumps"), PreferenceKeys.BUMPS_LOCAL_WARN, true, L.t("Warnings for the speed bumps you recorded yourself, spoken with Radar's voice"))
         SToggle(prefs, L.t("Sharp bends"), PreferenceKeys.BEND_WARN, true, L.t("Bends that need slowing for are striped yellow on the route, with a warning and a comfortable speed before each"))
         SToggle(prefs, L.t("Schools at school-run times"), "schools", true)
         SToggle(prefs, L.t("Level crossings and fords"), "railford", true, L.t("A warning sign and a spoken warning for level crossings and fords on your route"))

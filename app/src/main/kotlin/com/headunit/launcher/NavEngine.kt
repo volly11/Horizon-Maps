@@ -58,6 +58,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     var msgAction by mutableStateOf<Pair<String, () -> Unit>?>(null)
     /** One of your reports, tapped on the map: a small card offers to remove it. */
     var reportCard by mutableStateOf<Report?>(null)
+    /** One of your own recorded speed bumps, tapped on the map: a small card offers to remove it. */
+    var bumpCard by mutableStateOf<LocalBump?>(null)
     var busy by mutableStateOf(false)
     var previewing by mutableStateOf(false)
     var northUp by mutableStateOf(false)
@@ -888,6 +890,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         map.onBearing = { b -> if (abs(angDiff(compassDeg, b)) >= 1.5) compassDeg = b }
         map.onAlprTap = { who -> toast(L.t("Number-plate camera") + (if (who.isNotBlank()) " · $who" else ""), 3500) }
         map.onReportTap = { p -> reportAt(p)?.let { r -> showReportCard(r) } }
+        map.onLocalBumpTap = { p -> localBumpAt(p)?.let { b -> showBumpCard(b) } }
         // a shop or business tapped on the map: its preview card (it used to only say to hold on it)
         map.onPoiTap = { name, p ->
             tappedPoi = name to p; tappedAt = android.os.SystemClock.uptimeMillis()
@@ -1122,7 +1125,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     fun shutdown() {
         RouteSync.unregister(this)
-        stopLocation(); simJob?.cancel(); tts?.shutdown(); try { clearVia() } catch (e: Exception) { }
+        stopLocation(); simJob?.cancel(); tts?.shutdown(); try { clearVia() } catch (e: Exception) { }; try { stopBumpClip() } catch (e: Exception) { }
         // everything this engine had running (its timers, lookups and the map glide) stops with it: the car screen makes a new
         // engine each time the phone is plugged in, and the old one must not keep going in the background
         try { scope.coroutineContext[Job]?.cancel() } catch (e: Exception) { }
@@ -4214,6 +4217,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             }
         }
         try { checkPolice(p) } catch (e: Exception) { }
+        try { checkBumps(p) } catch (e: Exception) { }
         try { checkWrongWay(p) } catch (e: Exception) { }
         try { checkAlpr(p) } catch (e: Exception) { }
         try { checkLorry() } catch (e: Exception) { }
@@ -6077,6 +6081,74 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     fun reportPolice() = report("police")
 
+    // ---- your own recorded speed bumps (Radar-style local bumps: no server, this device only) ----
+    /** A speed bump you recorded yourself: Radar's kind (14 bump, 16 bump zone, 15 rough road), where, and when. */
+    class LocalBump(val kind: Int, val pos: LL, val t: Long)
+
+    /** The name of a recorded bump kind, for the toast and the remove card. */
+    fun bumpName(kind: Int) = when (kind) { 16 -> "Speed bumps"; 15 -> "Rough road"; else -> "Speed bump" }
+
+    /** All your recorded bumps (they never expire: they stay until you remove them). */
+    fun localBumpsActive(): List<LocalBump> {
+        val out = ArrayList<LocalBump>()
+        for (r in prefs.s(PreferenceKeys.BUMPS_LOCAL, "").split(";")) {
+            val q = r.split(",")
+            val k = q.getOrNull(0)?.toIntOrNull()
+            val la = q.getOrNull(1)?.toDoubleOrNull(); val lo = q.getOrNull(2)?.toDoubleOrNull(); val t = q.getOrNull(3)?.toLongOrNull()
+            if (k != null && k in 14..16 && la != null && lo != null && t != null) out += LocalBump(k, LL(la, lo), t)
+        }
+        return out
+    }
+
+    /** Records a bump of [kind] at where you are now (the newest 50 are kept, Radar's cap). */
+    fun recordBump(kind: Int) {
+        val p = fix?.pos
+        if (p == null) { toast(L.t("Waiting for GPS"), 2500); return }
+        val keep = localBumpsActive().takeLast(49)
+        val list = keep + LocalBump(kind, p, System.currentTimeMillis())
+        prefs.put(PreferenceKeys.BUMPS_LOCAL, list.joinToString(";") { "${it.kind},${it.pos.lat},${it.pos.lon},${it.t}" })
+        pushLocalBumps()
+        toast(L.t("{0} saved here — reports: {1}", L.t(bumpName(kind)), list.size), 4000)
+    }
+
+    /** The recorded bump nearest [p] (where the map was tapped), within about 60 m. */
+    fun localBumpAt(p: LL): LocalBump? = localBumpsActive().minByOrNull { Geo.dist(it.pos, p) }?.takeIf { Geo.dist(it.pos, p) < 60.0 }
+
+    /** Shows the Remove / Keep card for one of your recorded bumps; it closes by itself after 10 seconds. */
+    private var bumpCardToken = 0
+    fun showBumpCard(b: LocalBump) {
+        bumpCard = b
+        val token = ++bumpCardToken
+        scope.launch { delay(10_000); if (token == bumpCardToken) bumpCard = null }
+    }
+
+    /** "Your speed bump · 12 min ago" for the card. */
+    fun bumpAge(b: LocalBump): String {
+        val min = ((System.currentTimeMillis() - b.t) / 60_000L).toInt()
+        val ago = when { min < 1 -> L.t("just now"); min < 60 -> L.t("{0} min ago", min); else -> L.t("{0} h ago", min / 60) }
+        return L.t("Your speed bump · {0}", ago)
+    }
+
+    /** Takes one recorded bump away (the rest stay). */
+    fun removeLocalBump(b: LocalBump) {
+        val keep = localBumpsActive().filterNot { it.kind == b.kind && it.t == b.t && Geo.dist(it.pos, b.pos) < 1.0 }
+        prefs.put(PreferenceKeys.BUMPS_LOCAL, keep.joinToString(";") { "${it.kind},${it.pos.lat},${it.pos.lon},${it.t}" })
+        if (bumpCard != null) { bumpCard = null; bumpCardToken++ }
+        pushLocalBumps()
+        toast(L.t("Speed bump removed"), 2500)
+    }
+
+    /** Redraws your recorded bumps on the map when they changed (or the warnings switch flipped). */
+    private var localBumpSig = 0
+    private fun pushLocalBumps() {
+        val list = if (prefs.b(PreferenceKeys.BUMPS_LOCAL_WARN, true)) localBumpsActive() else emptyList()
+        var sig = list.size
+        for (b in list) sig = sig * 31 + b.t.toInt() + b.kind
+        if (sig == localBumpSig) return
+        localBumpSig = sig
+        try { map.setLocalBumps(list.map { it.pos }) } catch (e: Exception) { }
+    }
+
     /** Electric car with "Show petrol stations too" off: the Fuel button gives way to Charging (and Toilets fills the gap). */
     val hideFuel: Boolean get() = prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV" && !prefs.b(PreferenceKeys.EV_SHOW_FUEL, false)
 
@@ -6241,6 +6313,83 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 speak(L.t("{0} reported ahead", L.t(reportName(r.kind))), true)
             }
         }
+    }
+
+    // ---- your own recorded speed bumps: Radar's alert loop, on the same fixed 250 m as Radar (never the cameras' warnAt) ----
+    private val bumpAlerted = HashMap<Long, LocalBump>()
+    private var lastBumpCheckAt = 0L
+    private var bumpPlayer: android.media.MediaPlayer? = null
+    private var bumpGain: android.media.audiofx.LoudnessEnhancer? = null
+
+    /** Warns about your recorded bumps as you approach them. Runs on every GPS fix, throttled to one scan every 3 s. */
+    private fun checkBumps(p: Fix) {
+        // the markers on the map follow what you recorded (and the warnings switch)
+        pushLocalBumps()
+        if (!prefs.b(PreferenceKeys.BUMPS_LOCAL_WARN, true)) return
+        val now = System.currentTimeMillis()
+        // re-arm: a warned bump warns again once you are 450 m past it (Radar)
+        val it = bumpAlerted.entries.iterator()
+        while (it.hasNext()) { if (Geo.dist(p.pos, it.next().value.pos) > 450.0) it.remove() }
+        if (p.speed < 1.4) return
+        if (now - lastBumpCheckAt < 3000L) return
+        lastBumpCheckAt = now
+        // candidates: within 250 m, inside a ±60° cone of where you're heading (Radar's cone)
+        val cand = localBumpsActive().filter { b ->
+            Geo.dist(p.pos, b.pos) <= 250.0 && abs(angDiff(Geo.bearing(p.pos, b.pos), p.heading)) <= 60.0
+        }
+        if (cand.isEmpty()) return
+        // a zone: two single bumps (kind 14) 5–40 m apart warn once as "Speed bumps" (clip 16), not twice
+        val singles = cand.filter { it.kind == 14 }.sortedBy { Geo.dist(p.pos, it.pos) }
+        var zonePair: Pair<LocalBump, LocalBump>? = null
+        outer@ for (a in singles) for (b in singles) {
+            if (a === b || a.t in bumpAlerted || b.t in bumpAlerted) continue
+            if (Geo.dist(a.pos, b.pos) in 5.0..40.0) { zonePair = a to b; break@outer }
+        }
+        if (zonePair != null) {
+            bumpAlerted[zonePair.first.t] = zonePair.first
+            bumpAlerted[zonePair.second.t] = zonePair.second
+            warnBump(16)
+        }
+        // every other candidate warns once, with its own recorded clip
+        for (b in cand) {
+            if (b.t in bumpAlerted) continue
+            bumpAlerted[b.t] = b
+            warnBump(b.kind)
+        }
+    }
+
+    /** The banner and the recorded Radar clip for a bump warning (no TTS: the user chose Radar's recorded voice). */
+    private fun warnBump(kind: Int) {
+        val text = when (kind) { 16 -> L.t("Speed bumps ahead"); 15 -> L.t("Rough road ahead"); else -> L.t("Speed bump ahead") }
+        raiseAlert("bump", text, 5000)
+        playBumpClip(kind)
+    }
+
+    /** Plays one of Radar's recorded bump warnings from res/raw, with the Voice boost setting applied like the spoken directions. */
+    private fun playBumpClip(kind: Int) {
+        if (soundMode == 2 || quiet() || carHiddenQuiet()) return
+        val res = when (kind) { 16 -> R.raw.loc_radar_name_16; 15 -> R.raw.loc_radar_name_15; else -> R.raw.loc_radar_name_14 }
+        try {
+            bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
+            bumpPlayer = null
+            try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
+            val mp = android.media.MediaPlayer.create(ctx, res) ?: return
+            bumpPlayer = mp
+            mp.setAudioAttributes(speechAttrs)
+            phoneSpeaker()?.let { d -> try { mp.setPreferredDevice(d) } catch (e: Exception) { } }
+            val gainDb = prefs.i(PreferenceKeys.VOICE_GAIN, 0).coerceIn(0, 18)
+            if (gainDb > 0) try { bumpGain = android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain(gainDb * 100); setEnabled(true) } } catch (e: Throwable) { }
+            mp.setOnCompletionListener { try { it.release() } catch (e: Exception) { }; if (bumpPlayer === it) bumpPlayer = null; try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null }
+            mp.setOnErrorListener { m, _, _ -> try { m.release() } catch (e: Exception) { }; if (bumpPlayer === m) bumpPlayer = null; true }
+            mp.start()
+        } catch (e: Exception) { }
+    }
+
+    /** Stops a bump clip that's playing (the route ended, or the app is closing). */
+    private fun stopBumpClip() {
+        bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
+        bumpPlayer = null
+        try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
     }
 
     /**

@@ -477,10 +477,31 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                         ) { Text(act.first, color = c.accent, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
                     }
                 }
-                // one of your reports tapped on the map: what it is and when you made it, with Remove / Keep
-                val rc = if (settings || PipUi.on) null else engine.reportCard
                 // (above the trip card on a tall screen, where that card fills the bottom)
                 val tallScreen = LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp
+                // one of your reports tapped on the map: what it is and when you made it, with Remove / Keep
+                val rc = if (settings || PipUi.on) null else engine.reportCard
+                // one of your recorded speed bumps tapped on the map: what it is and when you made it, with Remove / Keep
+                val bc = if (settings || PipUi.on) null else engine.bumpCard
+                if (bc != null) Column(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (tallScreen) 170.dp else 18.dp).width(300.dp)
+                        .shadow(10.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(navVw(c).surface).border(1.dp, navVw(c).line, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(L.t(engine.bumpName(bc.kind)), color = navVw(c).text, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text(engine.bumpAge(bc), color = navVw(c).text.copy(alpha = 0.65f), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                    Row {
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Color(0xFFE24B4A).copy(alpha = 0.18f)).clickable { engine.removeLocalBump(bc) }.padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(L.t("Remove"), color = if (c.dark) Color(0xFFFF8A8A) else Color(0xFFC62828), fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                        Box(Modifier.width(8.dp))
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(navVw(c).line).clickable { engine.bumpCard = null }.padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(L.t("Keep"), color = navVw(c).text, fontSize = 15.sp) }
+                    }
+                }
                 if (rc != null) Column(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = if (tallScreen) 170.dp else 18.dp).width(300.dp)
                         .shadow(10.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(navVw(c).surface).border(1.dp, navVw(c).line, RoundedCornerShape(18.dp))

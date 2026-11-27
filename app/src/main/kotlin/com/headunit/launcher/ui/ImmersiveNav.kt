@@ -58,6 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Stop
@@ -1043,24 +1044,36 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit) {
 private fun QuickReportPanel(engine: NavEngine, close: () -> Unit) {
     val c = LocalVw.current
     val shape = RoundedCornerShape(22.dp)
+    // Radar's bump menu: one tap opens "Choose the sign" with the three bump kinds (its menu failing records a plain bump)
+    var bumpMenu by remember { mutableStateOf(false) }
+    fun sendBump(kind: Int) { try { engine.recordBump(kind) } catch (e: Exception) { try { engine.recordBump(14) } catch (x: Exception) { } }; close() }
     Column(
         Modifier.width(260.dp).panel(8.dp, shape, c.panel).border(1.dp, c.line, shape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(L.t("Report here"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(L.t(if (bumpMenu) "Choose the sign" else "Report here"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             ImmIcon(Icons.Rounded.Close, close, size = 36.dp, desc = L.t("Close"))
         }
-        WideTiles(2, listOf(
-            TileSpec(Icons.Rounded.LocalPolice, L.t("Police"), Color(0xFF1E66F5), { engine.report("police"); close() }),
-            TileSpec(Icons.Rounded.CarCrash, L.t("Crash"), Bad, { engine.report("accident"); close() }),
-            TileSpec(Icons.Rounded.PriorityHigh, L.t("Hazard"), Warn, { engine.report("hazard"); close() }),
-            TileSpec(Icons.Rounded.Build, L.t("Broken down"), Color(0xFFFB8C00), { engine.report("breakdown"); close() }),
-        ), compact = true)
-        WideTiles(2, listOf(
-            TileSpec(Icons.Rounded.CameraAlt, L.t("Mobile camera"), Color(0xFF1E66F5), { engine.report("mobilecam"); close() }),
-            TileSpec(Icons.Rounded.Traffic, L.t("Traffic jam"), Color(0xFFB01C2E), { engine.report("traffic"); close() }),
-        ), compact = true)
+        if (bumpMenu) {
+            for ((kind, label) in listOf(16 to L.t("Speed bumps"), 14 to L.t("Speed bump"), 15 to L.t("Rough road"))) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.tile).pressClick { sendBump(kind) }.padding(vertical = 12.dp, horizontal = 14.dp)) {
+                    Text(label, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        } else {
+            WideTiles(2, listOf(
+                TileSpec(Icons.Rounded.LocalPolice, L.t("Police"), Color(0xFF1E66F5), { engine.report("police"); close() }),
+                TileSpec(Icons.Rounded.CarCrash, L.t("Crash"), Bad, { engine.report("accident"); close() }),
+                TileSpec(Icons.Rounded.PriorityHigh, L.t("Hazard"), Warn, { engine.report("hazard"); close() }),
+                TileSpec(Icons.Rounded.Build, L.t("Broken down"), Color(0xFFFB8C00), { engine.report("breakdown"); close() }),
+            ), compact = true)
+            WideTiles(2, listOf(
+                TileSpec(Icons.Rounded.CameraAlt, L.t("Mobile camera"), Color(0xFF1E66F5), { engine.report("mobilecam"); close() }),
+                TileSpec(Icons.Rounded.Traffic, L.t("Traffic jam"), Color(0xFFB01C2E), { engine.report("traffic"); close() }),
+                TileSpec(Icons.Rounded.Speed, L.t("Speed bump"), Color(0xFFD93B3B), { try { bumpMenu = true } catch (e: Exception) { sendBump(14) } }),
+            ), compact = true)
+        }
     }
 }
 

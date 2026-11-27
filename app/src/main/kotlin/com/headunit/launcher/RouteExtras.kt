@@ -252,6 +252,7 @@ object RouteExtras {
         val pl = poly(line)
         val q = "[out:json][timeout:30];" +
             "(node(around:18,$pl)[\"traffic_calming\"~\"^(bump|hump|table|cushion)$\"];" +
+            "node(around:18,$pl)[\"highway\"=\"speed_bump\"];" +
             "node(around:90,$pl)[\"amenity\"=\"school\"];way(around:90,$pl)[\"amenity\"=\"school\"];)->.a;.a out center tags 300;" +
             "(node(around:15,$pl)[\"highway\"=\"crossing\"][\"crossing\"~\"^(zebra|marked|traffic_signals|uncontrolled|pelican|toucan|puffin|pegasus)$\"];node(around:15,$pl)[\"highway\"=\"crossing\"][\"crossing:markings\"=\"zebra\"];node(around:15,$pl)[\"highway\"=\"crossing\"][\"crossing_ref\"=\"zebra\"];)->.c;.c out body 400;" +
             "node(around:15,$pl)[\"highway\"~\"^(stop|give_way)$\"]->.s;.s out body 300;way(bn.s)[\"highway\"]->.sw;.sw out body geom 600;" +
@@ -284,6 +285,7 @@ object RouteExtras {
                         pois += RoutePoi("crossing", crossing, pos)
                     }
                     else if (t.has("traffic_calming")) pois += RoutePoi("bump", t.optString("traffic_calming"), pos)
+                    else if (t.optString("highway") == "speed_bump") pois += RoutePoi("bump", "bump", pos)
                     else if (t.optString("amenity") == "school") pois += RoutePoi("school", t.optString("name").ifBlank { "School" }, pos)
                 }
             }

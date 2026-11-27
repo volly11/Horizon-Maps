@@ -213,6 +213,10 @@ internal object PreferenceKeys {
     const val BREAKREMIND = "breakremind"
     const val BRIGHT = "bright"
     const val BUMPS = "bumps"
+    /** Your own recorded speed bumps, "kind,lat,lon,time;…" (Radar's kinds: 14 bump, 16 bump zone, 15 rough road). Kept on this device only. */
+    const val BUMPS_LOCAL = "bumps_local"
+    /** Warn about your own recorded speed bumps (Settings › Hazards); separate from BUMPS, which is OpenStreetMap bumps only. */
+    const val BUMPS_LOCAL_WARN = "bumps_local_warn"
     const val CAMBANOBEY = "cambanobey"
     /** Countries whose "camera alerts are off here" message has already been shown (comma-separated codes): it's said once, ever. */
     const val CAMBAN_SEEN = "cambanseen"

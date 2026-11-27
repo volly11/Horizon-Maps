@@ -424,7 +424,10 @@ class CarNavSession : Session() {
         map.onAlprTap = { who -> try { androidx.car.app.CarToast.makeText(carContext, L.t("Number-plate camera") + (if (who.isNotBlank()) " · $who" else ""), androidx.car.app.CarToast.LENGTH_SHORT).show() } catch (e: Exception) { } }
         // one of your own reports tapped: what it is, with Remove / Keep
         map.onReportTap = { p ->
-            try { engine.reportAt(p)?.let { r -> mapScreen?.screenManager?.push(RemoveReportScreen(carContext, engine, r)) } } catch (e: Exception) { }
+            try {
+                engine.reportAt(p)?.let { r -> mapScreen?.screenManager?.push(RemoveReportScreen(carContext, engine, r)) }
+                    ?: engine.localBumpAt(p)?.let { b -> mapScreen?.screenManager?.push(RemoveBumpScreen(carContext, engine, b)) }
+            } catch (e: Exception) { }
         }
         // back in the car: the "Your car" spot on the phone isn't needed any more
         try { prefs.put(PreferenceKeys.PARKED_SPOT, "") } catch (e: Exception) { }
@@ -1343,6 +1346,22 @@ class RemoveReportScreen(carContext: CarContext, private val engine: NavEngine, 
         val keep = Action.Builder().setTitle(L.t("Keep")).setOnClickListener { screenManager.pop() }.build()
         return androidx.car.app.model.MessageTemplate.Builder(engine.reportAge(r))
             .setTitle(L.t(engine.reportName(r.kind)))
+            .setHeaderAction(Action.BACK)
+            .addAction(remove).addAction(keep)
+            .build()
+    }
+}
+
+/** One of your own recorded speed bumps tapped on the car screen: what it is, with Remove / Keep. */
+class RemoveBumpScreen(carContext: CarContext, private val engine: NavEngine, private val b: NavEngine.LocalBump) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val remove = Action.Builder().setTitle(L.t("Remove"))
+            .setBackgroundColor(androidx.car.app.model.CarColor.RED)
+            .setOnClickListener { try { engine.removeLocalBump(b) } catch (e: Exception) { }; try { androidx.car.app.CarToast.makeText(carContext, L.t("Speed bump removed"), androidx.car.app.CarToast.LENGTH_SHORT).show() } catch (e: Exception) { }; screenManager.pop() }
+            .build()
+        val keep = Action.Builder().setTitle(L.t("Keep")).setOnClickListener { screenManager.pop() }.build()
+        return androidx.car.app.model.MessageTemplate.Builder(engine.bumpAge(b))
+            .setTitle(L.t(engine.bumpName(b.kind)))
             .setHeaderAction(Action.BACK)
             .addAction(remove).addAction(keep)
             .build()

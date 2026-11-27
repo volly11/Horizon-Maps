@@ -1310,6 +1310,9 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     /** Speed bumps and raised tables on the active route, from the same OpenStreetMap lookup as route warnings. */
     private var speedBumps: List<LL> = emptyList()
     private fun speedBumpFeats(): List<Feature> = speedBumps.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }
+    /** Your own recorded speed bumps (drawn with Radar's icon, on their own layer, so they never mix with OSM bumps). */
+    private var localBumps: List<LL> = emptyList()
+    private fun localBumpFeats(): List<Feature> = localBumps.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }
 
     private fun zebraFeats(): List<Feature> = crossings.map { (p, b, _) ->
         Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also { it.addNumberProperty("r", b) }
@@ -1394,6 +1397,26 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
             speedBumps = list
             try { src("dl-bumps")?.featureCollection(FeatureCollection.fromFeatures(speedBumpFeats())) } catch (e: Throwable) { }
         }
+    }
+
+    /** Your own recorded speed bumps, drawn with Radar's own bump icon (not the yellow OSM diamond). */
+    fun setLocalBumps(list: List<LL>) {
+        main0.post {
+            localBumps = list
+            try { src("dl-local-bumps")?.featureCollection(FeatureCollection.fromFeatures(localBumpFeats())) } catch (e: Throwable) { }
+        }
+    }
+
+    /** Radar's bump icon (the white warning triangle with the hump, res/drawable/icon_alert_14.xml), drawn to a bitmap. */
+    private fun radarBumpBitmap(): Bitmap {
+        // the vector is 92.8 dp across: a 96 dp bitmap holds it whole on any density (a fixed pixel size would crop it on dense screens)
+        val size = (96f * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(96)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val d = try { ctx.getDrawable(R.drawable.icon_alert_14) } catch (e: Exception) { null }
+        if (d == null) return speedBumpBitmap()
+        d.setBounds(0, 0, size, size)
+        d.draw(Canvas(bmp))
+        return bmp
     }
 
     /** White crossing stripes across the road (the picture's top is along the road; drawn wide, shown to scale by the zoom). */
@@ -2775,6 +2798,12 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
         addL(st, SymbolLayer("dl-bump", "dl-bumps").inSlot(TOP).iconImage("dl-bump").iconAllowOverlap(true).iconIgnorePlacement(true)
             .iconAnchor(IconAnchor.BOTTOM).iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0)
             .iconSize(sized("dl-bump") { signSize("dl-bump", SIGN_SMALL) }).minZoom(14.0))
+        // your own recorded speed bumps: Radar's triangle icon, on a layer of their own (same size treatment as the OSM bumps)
+        addImg(st, "dl-bump-local", radarBumpBitmap())
+        addS(st, GeoJsonSource.Builder("dl-local-bumps").featureCollection(FeatureCollection.fromFeatures(localBumpFeats())).build())
+        addL(st, SymbolLayer("dl-local-bump", "dl-local-bumps").inSlot(TOP).iconImage("dl-bump-local").iconAllowOverlap(true).iconIgnorePlacement(true)
+            .iconAnchor(IconAnchor.BOTTOM).iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0)
+            .iconSize(sized("dl-bump-local") { signSize("dl-bump-local", SIGN_SMALL) }).minZoom(14.0))
         // a GPX track you're looking at or driving (GitHub #153): pink, under the routes, with its start (green) and end (red)
         addS(st, GeoJsonSource.Builder("dl-track").featureCollection(trackFeatures()).build())
         addL(st, ln("dl-track-line", "dl-track").filter(Expression.eq(Expression.geometryType(), Expression.literal("LineString")))
@@ -3456,6 +3485,8 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     var onAlprTap: ((String) -> Unit)? = null
     /** One of your own reports (accident, police…) tapped on the map, with where it is. */
     var onReportTap: ((LL) -> Unit)? = null
+    /** A tap on one of your own recorded speed bumps (offers to remove it, like a report). */
+    var onLocalBumpTap: ((LL) -> Unit)? = null
 
     /** Your report badge nearest a tap, within about 28 dp of it. */
     private fun reportBadgeAt(sp: android.graphics.PointF): LL? {
@@ -3465,6 +3496,22 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
         var best: LL? = null
         var bd = reach * reach
         for ((p, _) in list) {
+            val px = try { mbMap.pixelForCoordinate(Point.fromLngLat(p.lon, p.lat)) } catch (e: Throwable) { continue }
+            val dx = px.x.toFloat() - sp.x
+            val dy = px.y.toFloat() - sp.y
+            val d = dx * dx + dy * dy
+            if (d < bd) { bd = d; best = p }
+        }
+        return best
+    }
+
+    /** One of your own recorded speed bumps under screen point [sp] (within a finger's width), or null. */
+    private fun localBumpBadgeAt(sp: android.graphics.PointF): LL? {
+        if (localBumps.isEmpty()) return null
+        val reach = 28f * mapView.resources.displayMetrics.density
+        var best: LL? = null
+        var bd = reach * reach
+        for (p in localBumps) {
             val px = try { mbMap.pixelForCoordinate(Point.fromLngLat(p.lon, p.lat)) } catch (e: Throwable) { continue }
             val dx = px.x.toFloat() - sp.x
             val dy = px.y.toFloat() - sp.y
@@ -5905,6 +5952,8 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
         if (onFavTap != null) favAt(sp)?.let { i -> onFavTap?.invoke(i); return true }
         // one of your own reports: offer to remove it
         if (onReportTap != null) reportBadgeAt(sp)?.let { p -> onReportTap?.invoke(p); return true }
+        // one of your own recorded speed bumps: offer to remove it
+        if (onLocalBumpTap != null) localBumpBadgeAt(sp)?.let { p -> onLocalBumpTap?.invoke(p); return true }
         if (liveLines.isEmpty()) return false
         return try {
             val dp = mapView.resources.displayMetrics.density

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CarCrash
 import androidx.compose.material.icons.rounded.LocalPolice
 import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +57,9 @@ internal fun CarReportPanel(engine: NavEngine, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(8000); CarReportCard.open = false }
     val shape = RoundedCornerShape(20.dp)
     fun send(kind: String) { engine.report(kind); CarReportCard.open = false }
+    // Radar's bump menu: one tap opens "Choose the sign" with the three bump kinds (its menu failing records a plain bump)
+    var bumpMenu by remember { mutableStateOf(false) }
+    fun sendBump(kind: Int) { try { engine.recordBump(kind) } catch (e: Exception) { try { engine.recordBump(14) } catch (x: Exception) { } }; CarReportCard.open = false }
     Column(modifier.width(280.dp).panel(8.dp, shape, c.surface).border(1.dp, c.line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(L.t("Report here"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
@@ -80,6 +86,19 @@ internal fun CarReportPanel(engine: NavEngine, modifier: Modifier = Modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tile("traffic", Icons.Rounded.Traffic, L.t("Traffic jam"), Color(0xFFB01C2E), Color.White, Modifier.weight(1f))
             tile("mobilecam", Icons.Rounded.CameraAlt, L.t("Mobile camera"), Color(0xFF1E66F5), Color.White, Modifier.weight(1f))
+        }
+        if (bumpMenu) {
+            Text(L.t("Choose the sign"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+            for ((kind, label) in listOf(16 to L.t("Speed bumps"), 14 to L.t("Speed bump"), 15 to L.t("Rough road"))) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.line).carTap("bump-$kind") { sendBump(kind) }.padding(vertical = 12.dp, horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    Text(label, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                tile("bump", Icons.Rounded.Speed, L.t("Speed bump"), Color(0xFFD93B3B), Color.White, Modifier.weight(1f))
+                Spacer(Modifier.weight(1f))
+            }
         }
     }
 }
