@@ -396,20 +396,47 @@ object OfflineRouter {
     private fun normAr(s: String): String = s.replace('ة', 'ه').replace('ى', 'ي').replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
 
     /** An Arabic category word ("مسجد") and the place kind it means, so a category search finds every
-     * place of that kind even when its name doesn't carry the word. */
+     * place of that kind even when its name doesn't carry the word (Radar's search finds everything this way). */
     private fun kindForQuery(w: String): String? = when (normAr(w)) {
-        "مسجد", "جامع", "مصلي" -> "Place of worship"
+        "مسجد", "جامع", "مصلي", "كنيسه" -> "Place of worship"
         "مستشفي" -> "Hospital"
         "صيدليه" -> "Pharmacy"
-        "كافيه", "مقهي", "قهوه" -> "Cafe"
+        "كافيه", "مقهي", "قهوه", "كافتيريا" -> "Cafe"
         "مطعم" -> "Restaurant"
+        "وجبات", "سريعه" -> "Fast food"
         "محطه" -> "Station"
+        "اتوبيس" -> "Bus station"
         "بنزينه", "وقود" -> "Fuel"
         "مدرسه" -> "School"
+        "جامعه" -> "University"
+        "كليه" -> "College"
         "فندق" -> "Hotel"
+        "نزل", "استراحه" -> "Guest house"
         "سوبرماركت", "بقاله" -> "Supermarket"
         "بنك" -> "Bank"
+        "صراف", "ماكينه" -> "Atm"
         "عياده" -> "Clinic"
+        "دكتور", "طبيب" -> "Doctors"
+        "شرطه", "قسم" -> "Police"
+        "حديقه", "منتزه" -> "Park"
+        "مول" -> "Mall"
+        "سوق" -> "Marketplace"
+        "موقف", "جراج" -> "Parking"
+        "بريد" -> "Post office"
+        "حكومي", "مصلحه" -> "Government"
+        "متحف" -> "Museum"
+        "مخبز", "فرن" -> "Bakery"
+        "مسرح" -> "Theatre"
+        "سينما" -> "Cinema"
+        "مطار" -> "Airport"
+        "ورشه", "ميكانيكي" -> "Car repair"
+        "معلم" -> "Attraction"
+        "اثر" -> "Archaeological site"
+        "مكتبه" -> "Books"
+        "حلاق" -> "Hairdresser"
+        "جيم", "نادي" -> "Fitness centre"
+        "حمام", "سباحه" -> "Swimming pool"
+        "سفر", "سياحه" -> "Travel agency"
         else -> null
     }
 
@@ -511,7 +538,7 @@ object OfflineRouter {
             val catKinds = words.mapNotNull { kindForQuery(it) }
             val otherAscii = words.filter { kindForQuery(it) == null && it.all { c -> c.code < 128 } }.map { it.toByteArray(Charsets.UTF_8) }
             val otherAccented = words.filter { kindForQuery(it) == null && it.any { c -> c.code >= 128 } }
-            val kindHit = catKinds.isNotEmpty() && catKinds.any { k -> kind == k || (k == "Station" && kind == "Bus station") } &&
+            val kindHit = catKinds.isNotEmpty() && catKinds.any { k -> kind == k || (k == "Station" && kind == "Bus station") || (k == "Marketplace" && kind == "Market") } &&
                 nameMatches(buf, ls, t, otherAscii) &&
                 (otherAccented.isEmpty() || run { val nm = String(buf, ls, t - ls, Charsets.UTF_8).lowercase(); otherAccented.all { wordStartIn(nm, it) } })
             val nameHit = nameMatches(buf, ls, t, ascii) && (accented.isEmpty() || run { val nm = String(buf, ls, t - ls, Charsets.UTF_8).lowercase(); accented.all { wordStartIn(nm, it) } })
