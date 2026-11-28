@@ -21,6 +21,15 @@ object OfflineRouter {
 
     fun packDir(ctx: Context, id: String): File = File(packsRoot(ctx), id)
 
+    /** " · Open now · closes 22:00" (or " · Closed now · opens 09:00") from a place's opening hours, or "" when it has none or they can't be read. */
+    private fun openText(hours: String): String {
+        if (hours.isBlank()) return ""
+        val st = try { OpeningHours.state(hours) } catch (e: Exception) { null } ?: return ""
+        val (open, when_) = st
+        return if (open) " · " + L.t("Open now") + (if (when_.isNotBlank()) " · " + L.t("Closes {0}", when_) else "")
+        else " · " + L.t("Closed now") + (if (when_.isNotBlank()) " · " + L.t("Opens {0}", when_) else "")
+    }
+
     @Volatile private var active: String? = null
     @Volatile private var activeLoaded = false
 
@@ -125,6 +134,9 @@ object OfflineRouter {
         if (b == null) b = when (id) {
             "gb" -> doubleArrayOf(49.8, -8.7, 60.9, 1.8)
             "ew" -> doubleArrayOf(49.8, -6.5, 55.9, 1.8)
+            // Egypt: the map header read can fail on some packs, and without a fallback the app
+            // says "You're outside your downloaded maps" even inside Egypt (south, west, north, east).
+            "egypt" -> doubleArrayOf(22.0, 25.0, 31.7, 36.5)
             else -> null
         }
         b?.let { try { cache.writeText(it.joinToString(",")) } catch (e: Exception) { } }
@@ -380,11 +392,17 @@ object OfflineRouter {
     }
 
     /** The same word-start test on text, for words with accented letters (the byte test only lower-cases plain letters). */
+    /** Arabic search letters, forgiving: ة and ه, ى and ي, and أ/إ/آ and ا all match each other. */
+    private fun normAr(s: String): String = s.replace('ة', 'ه').replace('ى', 'ي').replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+
     private fun wordStartIn(name: String, w: String): Boolean {
-        var i = name.indexOf(w)
+        val n = normAr(name); val q = normAr(w)
+        var i = n.indexOf(q)
         while (i >= 0) {
-            if (i == 0 || !name[i - 1].isLetterOrDigit()) return true
-            i = name.indexOf(w, i + 1)
+            if (i == 0 || !n[i - 1].isLetterOrDigit()) return true
+            // "ال" before the word still counts as a word start ("المسجد" matches "مسجد")
+            if (i >= 2 && n[i - 2] == 'ا' && n[i - 1] == 'ل' && (i == 2 || !n[i - 3].isLetterOrDigit())) return true
+            i = n.indexOf(q, i + 1)
         }
         return false
     }
@@ -404,18 +422,27 @@ object OfflineRouter {
         if (!idx.exists() || idx.length() < 100) return null
         val w = words.maxByOrNull { it.length } ?: return null
         if (w.length < 2) return null
-        val t = w.toByteArray(Charsets.UTF_8)
+        // the longest word, and the forms it can also be written as: with the Arabic letters forgiven (ة/ه, ى/ي, أ/إ/آ/ا),
+        // and with "ال" in front ("المسجد" is found by "مسجد")
+        val cands = linkedSetOf<String>()
+        cands += w
+        val nw = normAr(w); if (nw != w) cands += nw
+        if (w.any { it.code >= 128 }) { cands += "ال$w"; if (nw != w) cands += "ال$nw" }
         var out = LongArray(1024); var n = 0; var tooMany = false
         try {
             java.io.RandomAccessFile(idx, "r").use { raf ->
-                scanBlockRaw(raf, lowerBound(raf, t), t, 60_001, alive) { buf, ls, le ->
-                    var tb = ls
-                    while (tb < le && buf[tb] != '\t'.code.toByte()) tb++
-                    if (tb < le) {
-                        var v = 0L; var k = tb + 1
-                        while (k < le) { val c = buf[k] - 48; if (c in 0..9) v = v * 10 + c; k++ }
-                        if (n == out.size) { if (n >= 60_000) tooMany = true else out = out.copyOf(n * 2) }
-                        if (!tooMany) out[n++] = v
+                for (cand in cands) {
+                    if (tooMany || !alive()) return null
+                    val t = cand.toByteArray(Charsets.UTF_8)
+                    scanBlockRaw(raf, lowerBound(raf, t), t, 60_001, alive) { buf, ls, le ->
+                        var tb = ls
+                        while (tb < le && buf[tb] != '\t'.code.toByte()) tb++
+                        if (tb < le) {
+                            var v = 0L; var k = tb + 1
+                            while (k < le) { val d = buf[k] - 48; if (d in 0..9) v = v * 10 + d; k++ }
+                            if (n == out.size) { if (n >= 60_000) tooMany = true else out = out.copyOf(n * 2) }
+                            if (!tooMany) out[n++] = v
+                        }
                     }
                 }
             }
@@ -463,19 +490,22 @@ object OfflineRouter {
                 if (n == offs.size) { if (n >= 60_000) overflow = true else offs = offs.copyOf(n * 2) }
                 if (!overflow) offs[n++] = off
             }
-            // kind, lat, lon after the name
+            // kind, lat, lon after the name; longitude ends at the next tab (or the end of the line),
+            // and a 5th field after it is the opening hours ("Mo-Sa 07:00-22:00")
             var t2 = t + 1; while (t2 < le && buf[t2] != tab) t2++
             var t3 = t2 + 1; while (t3 < le && buf[t3] != tab) t3++
             if (t2 >= le || t3 >= le) return
             val la = String(buf, t2 + 1, t3 - t2 - 1, Charsets.US_ASCII).toDoubleOrNull() ?: return
-            val lo = String(buf, t3 + 1, le - t3 - 1, Charsets.US_ASCII).trim().toDoubleOrNull() ?: return
+            var t4 = t3 + 1; while (t4 < le && buf[t4] != tab) t4++
+            val lo = String(buf, t3 + 1, t4 - t3 - 1, Charsets.US_ASCII).trim().toDoubleOrNull() ?: return
+            val hours = if (t4 < le) String(buf, t4 + 1, le - t4 - 1, Charsets.UTF_8) else ""
             val pos = LL(la, lo)
             val starts = if (firstAscii && t - ls >= first.size && (first.indices).all { k -> low(buf[ls + k]) == first[k] }) 0.0
                          else if (!firstAscii && String(buf, ls, t - ls, Charsets.UTF_8).lowercase().startsWith(words[0])) 0.0 else 1.0
             val far = if (near != null) minOf(Geo.dist(near, pos) / 1000.0, 999.0) else 0.0
             val score = starts * 1e6 + far
             if (top.size < 8 || score < top.last().score) {
-                top += Hit(score, Place(String(buf, ls, t - ls, Charsets.UTF_8), String(buf, t + 1, t2 - t - 1, Charsets.UTF_8) + L.t(" · offline"), pos))
+                top += Hit(score, Place(String(buf, ls, t - ls, Charsets.UTF_8), String(buf, t + 1, t2 - t - 1, Charsets.UTF_8) + L.t(" · offline") + openText(hours), pos, hours = hours))
                 top.sortBy { it.score }
                 if (top.size > 8) top.removeAt(top.size - 1)
             }

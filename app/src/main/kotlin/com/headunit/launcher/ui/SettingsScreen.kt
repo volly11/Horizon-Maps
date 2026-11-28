@@ -865,6 +865,9 @@ private fun ZonesItem() {
 
 @Composable
 private fun AlertsSection(prefs: Prefs, engine: NavEngine) {
+    // the recorded-bumps log: opened from the Hazards group below (newest first, one Remove per bump)
+    var showBumpsLog by remember { mutableStateOf(false) }
+    var bumpsTick by remember { mutableIntStateOf(0) }
     SGroup(L.t("Speed")) {
         SToggle(prefs, L.t("Warn when over the limit"), "speedwarn", true)
         if (prefs.b(PreferenceKeys.SPEEDWARN, true)) SChoice(L.t("Warn when over by"), listOf("0", "5", "10").map { it to it + if (engine.imperial) " mph" else " km/h" }, prefs.s(PreferenceKeys.TRAFFIC_WARNING, "5")) { prefs.put(PreferenceKeys.TRAFFIC_WARNING, it) }
@@ -910,6 +913,23 @@ private fun AlertsSection(prefs: Prefs, engine: NavEngine) {
         SToggle(prefs, L.t("Wrong-way warning"), "wrongway", true, L.t("If you turn the wrong way into a one-way street"))
         SToggle(prefs, L.t("Speed bumps"), "bumps", true)
         SToggle(prefs, L.t("My speed bumps"), PreferenceKeys.BUMPS_LOCAL_WARN, true, L.t("Warnings for the speed bumps you recorded yourself, spoken with Radar's voice"))
+        // the log of the speed bumps you recorded yourself (newest first): type, when, how far, one Remove each
+        val bumps = remember(bumpsTick) { engine.localBumpsActive().sortedByDescending { it.t } }
+        SItem(
+            L.t("Recorded speed bumps"),
+            if (bumps.isEmpty()) L.t("No speed bumps recorded yet") else L.t("{0} recorded", bumps.size),
+            onClick = { showBumpsLog = !showBumpsLog }
+        ) { SButton(if (showBumpsLog) L.t("Hide") else L.t("View")) { showBumpsLog = !showBumpsLog } }
+        if (showBumpsLog) {
+            val here = engine.fix?.pos
+            for (b in bumps) {
+                val d = here?.let { Geo.dist(it, b.pos) }
+                SItem(
+                    L.t(engine.bumpName(b.kind)),
+                    engine.bumpAge(b) + (if (d != null) " · " + Geo.fmtDist(d, engine.imperial) else "")
+                ) { SButton(L.t("Remove"), danger = true) { engine.removeLocalBump(b); bumpsTick++ } }
+            }
+        }
         SToggle(prefs, L.t("Sharp bends"), PreferenceKeys.BEND_WARN, true, L.t("Bends that need slowing for are striped yellow on the route, with a warning and a comfortable speed before each"))
         SToggle(prefs, L.t("Schools at school-run times"), "schools", true)
         SToggle(prefs, L.t("Level crossings and fords"), "railford", true, L.t("A warning sign and a spoken warning for level crossings and fords on your route"))

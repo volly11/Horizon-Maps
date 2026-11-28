@@ -12,6 +12,18 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - Arrive on your side of the road only where it matters: on a quiet street (a residential road, signed under about 40 mph and with no route number) the route no longer goes up the road to turn round just to put your destination on the kerb side. It is planned plainly to the door, and if you are level with the destination while the route still goes on past it, it is planned again once from there. Main roads, motorways and dual carriageways keep arriving on your side, as before
 - Walk back to your car opened as a drive: on some phones Horizon Nav itself answered the walking request and started driving there. Now it walks you there itself, or opens another maps app and never Horizon Nav
 
+## 1.0.1045 (fork)
+
+### New
+- My speed bumps log: Settings › Alerts › Recorded speed bumps lists every bump you recorded, newest first, with its type, when, and how far it is, and a Remove for each one
+- Still open? Search results now say whether a place is open now (and when it closes or opens), from the opening hours in the downloaded map data
+- Shortest route: Settings › Routes › Choosing a route offers a shortest route as well as the fastest one
+
+### Improved
+- Turn alerts like Radar Bot: the last spoken call now comes 20–25 m before the turn (was 120 m), and turns where the road only carries straight on are no longer spoken
+- Offline search is more forgiving: "مسجد" finds "المسجد", and ة/ه, ى/ي, أ/إ/آ/ا all match each other
+- Egypt maps: the "You're outside your downloaded maps" message no longer appears wrongly inside Egypt
+
 ## 1.0.1088 — 29 Nov 2026
 
 ### Improved

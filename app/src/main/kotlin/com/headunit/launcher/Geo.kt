@@ -28,7 +28,7 @@ data class Step(val off: Double, val maneuver: String, val street: String, val m
  * A place found or saved. [web]: its website when the search gave one (for its logo; not saved with favourites). [onStreet]: the
  * search service gave the point on the street in front of it (an address's entrance), so it needn't be looked for again.
  */
-data class Place(val name: String, val sub: String, val pos: LL, val web: String = "", val onStreet: Boolean = false) {
+data class Place(val name: String, val sub: String, val pos: LL, val web: String = "", val onStreet: Boolean = false, val hours: String = "") {
     /** "28 wrengardens" for "28 Wren Gardens, Alder Holt": the house number and street, to tell one address from two. Blank when not an address. */
     // (worked out once per place: search results are compared with each other many times as you type)
     val addressKey: String by lazy {
