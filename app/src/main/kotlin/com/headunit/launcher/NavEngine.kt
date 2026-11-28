@@ -6331,12 +6331,18 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // re-arm: a warned bump warns again once you are 450 m past it (Radar)
         val it = bumpAlerted.entries.iterator()
         while (it.hasNext()) { if (Geo.dist(p.pos, it.next().value.pos) > 450.0) it.remove() }
-        if (p.speed < 1.4) return
+        // Radar Bot warns as soon as a trip starts near a bump, even before the car moves: with a route
+        // running and the car barely moving, warn about any bump within 250 m (the heading isn't reliable
+        // standing still, so the cone is skipped). Without a route, the speed gate stays, so a parked car
+        // doesn't keep warning about a bump by the house.
+        val starting = route != null && p.speed < 1.4
+        if (!starting && p.speed < 1.4) return
         if (now - lastBumpCheckAt < 3000L) return
         lastBumpCheckAt = now
-        // candidates: within 250 m, inside a ±60° cone of where you're heading (Radar's cone)
+        // candidates: within 250 m, inside a ±60° cone of where you're heading (Radar's cone);
+        // the cone is skipped when starting a trip standing still (no reliable heading yet)
         val cand = localBumpsActive().filter { b ->
-            Geo.dist(p.pos, b.pos) <= 250.0 && abs(angDiff(Geo.bearing(p.pos, b.pos), p.heading)) <= 60.0
+            Geo.dist(p.pos, b.pos) <= 250.0 && (starting || abs(angDiff(Geo.bearing(p.pos, b.pos), p.heading)) <= 60.0)
         }
         if (cand.isEmpty()) return
         // a zone: two single bumps (kind 14) 5–40 m apart warn once as "Speed bumps" (clip 16), not twice

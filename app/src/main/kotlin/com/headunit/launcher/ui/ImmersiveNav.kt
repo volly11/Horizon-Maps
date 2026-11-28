@@ -603,8 +603,11 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit) {
             val mapOptionsIdle = @Composable { ImmIcon(Icons.Rounded.Layers, { quickReportOpen = false; sheet = !sheet }, active = sheet, desc = L.t("Map options")) }
             railItems.add(mapOptionsIdle); if (sheetMode || landReach) railPrimary.add(mapOptionsIdle)
             }
-            // (the portrait route layout: map options stays, above sound)
+            // (the portrait route layout: map options stays, above sound. The report button stays in the rail
+            // too while navigating: on a route it used to live only in the trip sheet, so drivers couldn't
+            // record a bump without opening it first)
             if (routeSheet) {
+                if ("report" !in railHidden) railItems.add(@Composable { ImmIcon(Icons.Rounded.Campaign, { sheet = false; quickReportOpen = !quickReportOpen }, active = quickReportOpen, desc = L.t("Report")) })
                 val mapOptions = @Composable { ImmIcon(Icons.Rounded.Layers, { quickReportOpen = false; sheet = !sheet }, active = sheet, desc = L.t("Map options")) }
                 railItems.add(mapOptions); railPrimary.add(mapOptions)
             }

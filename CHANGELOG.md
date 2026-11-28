@@ -11,6 +11,8 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 ### Fixed
 - Arrive on your side of the road only where it matters: on a quiet street (a residential road, signed under about 40 mph and with no route number) the route no longer goes up the road to turn round just to put your destination on the kerb side. It is planned plainly to the door, and if you are level with the destination while the route still goes on past it, it is planned again once from there. Main roads, motorways and dual carriageways keep arriving on your side, as before
 - Walk back to your car opened as a drive: on some phones Horizon Nav itself answered the walking request and started driving there. Now it walks you there itself, or opens another maps app and never Horizon Nav
+- Bump voice warning now speaks when a trip starts near a bump you recorded, even before the car moves (it was silent while standing still — the warning needed the car to be moving)
+- The Report button (megaphone) now stays in the rail while navigating in portrait, so a bump can be recorded mid-trip (it used to live only in the trip sheet on a route)
 
 ## 1.0.1045 (fork)
 

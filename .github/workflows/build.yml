@@ -37,9 +37,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    # fork build number: upstream is 1.0.1044; this fork builds as run 1045 -> vc1145
+    # fork build number: upstream is 1.0.1044; this fork builds as run 1046 -> vc1146
     env:
-      HORIZON_RUN_NUMBER: "1045"
+      HORIZON_RUN_NUMBER: "1046"
 
     steps:
       - uses: actions/checkout@v5
