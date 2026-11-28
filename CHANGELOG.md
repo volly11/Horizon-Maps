@@ -24,6 +24,7 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - The bump warning now rings with Radar's own alert sound (its warn_bump sound), then its recorded voice, instead of just speaking once with no ring
 - The bump warning repeats every 60 seconds while the bump is still ahead of you, and stops the moment you pass it (a passed bump is behind you, so the warning stops at once)
 - Offline search for a kind (مسجد، مستشفى، صيدلية…) now reads the whole list instead of just the indexed lines, so it finds every place of that kind even when its name doesn't carry the word — before, the word index only returned names containing the word, and the rest were missed
+- The bump alert now plays on its own player, apart from the turn instructions, so a turn can no longer cut the ring off — the ring (Radar's warn_bump sound) is heard, then Radar's voice, once
 
 ## 1.0.1045 (fork)
 
@@ -2378,4 +2379,7 @@ _Add only changes made since the previous published release. This section is cle
 
 Builds before 1.0.234 replaced the single download each time, so their notes weren't kept.
 
-<!-- For whoever prepares a build: add each change under "## Unreleased" (### New, ### Improved or ### Fixed), written as "Headline: what it does"; the app's What's new card shows the headline in bold. Only app changes, not build or GitHub maintenance. After a version is published, move its entries into a "## 1.0.N — date" section below. -->
+<!-- For whoever prepares a build: add each change under "## Unreleased
+
+### Fixed
+- The bump alert now plays on its own player, apart from the turn instructions, so a turn can no longer cut the ring off — the ring (Radar's warn_bump sound) is heard, then Radar's voice, once" (### New, ### Improved or ### Fixed), written as "Headline: what it does"; the app's What's new card shows the headline in bold. Only app changes, not build or GitHub maintenance. After a version is published, move its entries into a "## 1.0.N — date" section below. -->

@@ -6320,6 +6320,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     // ---- your own recorded speed bumps: Radar's alert loop, on the same fixed 250 m as Radar (never the cameras' warnAt) ----
     private val bumpWarnedAt = HashMap<Long, Long>() // bump time -> last warn time (ms); the warning repeats every 60 s while the bump is still ahead
     private var lastBumpCheckAt = 0L
+    private var bumpPlayer: android.media.MediaPlayer? = null
+    private var bumpGain: android.media.audiofx.LoudnessEnhancer? = null
+    private val bumpQueue = ArrayDeque<Int>() // the ring, then the voice: played one after another on the bump's own player
 
     /** Warns about your recorded bumps as you approach them. Runs on every GPS fix, throttled to one scan every 3 s. */
     private fun checkBumps(p: Fix) {
@@ -6372,18 +6375,47 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
     }
 
-    /** The banner and Radar's bump warning: Radar's own alert sound (the ring), then its recorded voice (no TTS). */
+    /** The banner and Radar's bump warning: Radar's own alert sound (the ring), then its recorded voice (no TTS). The bump has its own player, apart from the turn instructions, so a turn can never cut the ring off. */
     private fun warnBump(kind: Int) {
         val text = when (kind) { 16 -> L.t("Speed bumps ahead"); 15 -> L.t("Rough road ahead"); else -> L.t("Speed bump ahead") }
         raiseAlert("bump", text, 5000)
         val ring = if (kind == 16) R.raw.radar_warn_bump_zone else R.raw.radar_warn_bump
         val voice = when (kind) { 16 -> R.raw.loc_radar_name_16; 15 -> R.raw.loc_radar_name_15; else -> R.raw.loc_radar_name_14 }
-        playRadarClips(ring, voice)
+        playBumpAlert(ring, voice)
     }
 
-    /** Stops a bump clip that's playing (the route ended, or the app is closing). */
+    /** Plays Radar's bump alert on the bump's own player: the ring, then the recorded voice, one after another, with the Voice boost applied. */
+    private fun playBumpAlert(vararg res: Int) {
+        if (soundMode == 2 || quiet() || carHiddenQuiet()) return
+        bumpQueue.clear()
+        bumpQueue.addAll(res.filter { it != 0 })
+        playNextBumpClip()
+    }
+
+    private fun playNextBumpClip() {
+        val res = bumpQueue.removeFirstOrNull() ?: return
+        try {
+            bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
+            bumpPlayer = null
+            try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
+            val mp = android.media.MediaPlayer.create(ctx, res) ?: run { playNextBumpClip(); return }
+            bumpPlayer = mp
+            mp.setAudioAttributes(speechAttrs)
+            phoneSpeaker()?.let { d -> try { mp.setPreferredDevice(d) } catch (e: Exception) { } }
+            val gainDb = prefs.i(PreferenceKeys.VOICE_GAIN, 0).coerceIn(0, 18)
+            if (gainDb > 0) try { bumpGain = android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain(gainDb * 100); setEnabled(true) } } catch (e: Throwable) { }
+            mp.setOnCompletionListener { try { it.release() } catch (e: Exception) { }; if (bumpPlayer === it) bumpPlayer = null; try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null; playNextBumpClip() }
+            mp.setOnErrorListener { m, _, _ -> try { m.release() } catch (e: Exception) { }; if (bumpPlayer === m) bumpPlayer = null; try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null; playNextBumpClip(); true }
+            mp.start()
+        } catch (e: Exception) { playNextBumpClip() }
+    }
+
+    /** Stops a bump alert that's playing (the route ended, or the app is closing). */
     private fun stopBumpClip() {
-        stopRadarClip()
+        bumpQueue.clear()
+        bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
+        bumpPlayer = null
+        try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
     }
 
     // ---- Radar's voice for the fixed turn phrases (the user asked for Horizon's voice to sound like Radar Bot's) ----
