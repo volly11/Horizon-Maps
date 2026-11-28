@@ -1121,7 +1121,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     fun testAlert() {
         chime(android.media.ToneGenerator.TONE_PROP_PROMPT)
         raiseAlert("camera", "Test alert: speed camera ahead")
-        speak(L.t("Speed camera ahead"), true)
+        playRadarClips(R.raw.speed_camera_ahead)
     }
 
     fun shutdown() {
@@ -4280,7 +4280,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (camAlerted.add(best)) {
                 if (camChime) chime(android.media.ToneGenerator.TONE_PROP_PROMPT)
                 if (prefs.b(PreferenceKeys.CAM_POPUP, true)) raiseAlert("camera", L.t("Speed camera ahead"))
-                if (how == "both" || how == "voice") speak(L.t("Speed camera ahead"), true)
+                if (how == "both" || how == "voice") playRadarClips(R.raw.speed_camera_ahead)
                 // first seen already close (just joined the road): the spoken warning is enough, no beep straight after it
                 if (bestD <= max(80.0, p.speed * 4.0)) camNearBeeped.add(best) }
             // a second short beep just before the camera (about 4 seconds out, at least 80 m), so the first warning about 500 m
@@ -6743,7 +6743,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
         if (hit == null) return
         raiseAlert("incident", L.t("Road closed ahead. Finding a way round"), 6000)
-        speak(L.t("Road closed ahead. Finding a way round."), true)
+        playRadarClips(R.raw.nav_recalculating_route)
         reroute()
     }
 
