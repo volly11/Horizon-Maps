@@ -10,7 +10,8 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 
 ### New
 - Radar's voice for the fixed turn phrases: «لف يمين»، «لف شمال»، الدوران والرجوع والوصول بقت بصوت رادار المصري بدل صوت التليفون (أسماء الشوارع مش بتتسجل فبتتقال بصوت التليفون أو بتتشال، والشاشة بتعرضها)
-- Offline search now finds a place by its kind: «مسجد» يجيب كل المساجد القريبة حتى لو اسمها مش فيه كلمة مسجد، ونفس الحكاية للمستشفى والصيدلية والكافيه والمطعم وغيرهم
+- Radar's voice for every other fixed warning the pack has a clip for: speed camera, recalculating, speed limit (by number), «خفف السرعة»، school zone, level crossing, and the voice test. What stays on the phone's voice is only what no clip can say: street names, exact minutes, driving hours, incident types, lorry limits, and «wrong way» / average-speed / ford warnings (no clips for those)
+- Offline search now finds a place by its kind: «مسجد» يجيب كل المساجد القريبة حتى لو اسمها مش فيه كلمة مسجد، ونفس الحكاية للمستشفى والصيدلية والكافيه والمطعم والبنزينة والمدرسة والبنك والموقف والسوق وغيرهم (حوالي 35 نوع)
 
 ### Fixed
 - Arrive on your side of the road only where it matters: on a quiet street (a residential road, signed under about 40 mph and with no route number) the route no longer goes up the road to turn round just to put your destination on the kerb side. It is planned plainly to the door, and if you are level with the destination while the route still goes on past it, it is planned again once from there. Main roads, motorways and dual carriageways keep arriving on your side, as before
@@ -18,6 +19,7 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - Bump voice warning now speaks when a trip starts near a bump you recorded, even before the car moves (it was silent while standing still — the warning needed the car to be moving)
 - The Report button (megaphone) now stays in the rail while navigating in portrait, so a bump can be recorded mid-trip (it used to live only in the trip sheet on a route)
 - Each bump kind now has its own sign on the map: a single bump is the triangle with one hump, a speed-bumps zone is the same triangle with two humps, and a rough road is the same triangle with a wavy road (they all used to draw the same triangle)
+- The «No signal» message no longer appears when the offline search finds results (it made the search look like it had failed)
 
 ## 1.0.1045 (fork)
 

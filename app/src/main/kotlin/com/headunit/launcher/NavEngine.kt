@@ -1748,7 +1748,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     fun testChime() { if (soundMode != 2) guidanceBeep(false) }
     fun testSpeedAlert(kind: String) { if (soundMode != 2) guidanceBeep(true, kind) }
     /** A short line said as the voice is turned up, so the new level can be heard. */
-    fun testVoice() { if (soundMode != 2) speak(L.t("You have arrived"), true) }
+    fun testVoice() { if (soundMode != 2) playRadarClips(R.raw.destination_reached) }
 
     // one tone generator, kept and reused: making a new one for every beep leaked audio resources and caused hiccups over time
     private var toneGen: android.media.ToneGenerator? = null
@@ -1876,8 +1876,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (how == "both" || how == "chime") chime()
             if (how == "both" || how == "voice") {
                 // after the chime has finished, so the two don't talk over each other (on some units the voice was lost under it)
-                if (how == "voice") speak(L.t("Speed limit {0}", n), true)
-                else scope.launch { delay(450); speak(L.t("Speed limit {0}", n), true) }
+                if (how == "voice") playRadarClips(radarLimitRes(n))
+                else scope.launch { delay(450); playRadarClips(radarLimitRes(n)) }
             }
             limitPulse = true
             scope.launch { delay(3500); limitPulse = false }
@@ -4164,7 +4164,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 lastBeep = now; beepArmed = false
                 speedChime()
                 // Settings › Alerts › Say "Slow down": the words after the beep, for those who find a beep alone easy to ignore (#345)
-                if (prefs.b(PreferenceKeys.SAY_SLOW_DOWN, false)) scope.launch { delay(450); speak(L.t("Slow down"), true) }
+                if (prefs.b(PreferenceKeys.SAY_SLOW_DOWN, false)) scope.launch { delay(450); playRadarClips(R.raw.loc_adjust_speed_warning) }
             }
             // a top speed of your own (Settings › Alerts › Top speed): a beep and "Slow down" once as you reach it, again after you've
             // dropped 5 below it, whatever the limit says
@@ -4174,7 +4174,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 else if (p.speed >= top && topArmed && soundMode != 2 && now - lastBeep > 4000) {
                     topArmed = false; lastBeep = now
                     speedChime()
-                    if (prefs.b(PreferenceKeys.SAY_TOP_SPEED, true)) scope.launch { delay(450); speak(L.t("Slow down"), true) }
+                    if (prefs.b(PreferenceKeys.SAY_TOP_SPEED, true)) scope.launch { delay(450); playRadarClips(R.raw.loc_adjust_speed_warning) }
                     raiseAlert("limit", L.t("Top speed {0} reached", prefs.s(PreferenceKeys.ALERT_TOP_SPEED, "0")))
                 }
             }
@@ -6494,6 +6494,37 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         else -> R.raw.distance_2_0km
     }
 
+    /** The Radar clip for a speed limit (the nearest one the pack has). */
+    private fun radarLimitRes(n: Int): Int = when {
+        n <= 5 -> R.raw.loc_limit_0
+        n <= 12 -> R.raw.loc_limit_10
+        n <= 17 -> R.raw.loc_limit_15
+        n <= 22 -> R.raw.loc_limit_20
+        n <= 27 -> R.raw.loc_limit_25
+        n <= 32 -> R.raw.loc_limit_30
+        n <= 37 -> R.raw.loc_limit_35
+        n <= 42 -> R.raw.loc_limit_40
+        n <= 47 -> R.raw.loc_limit_45
+        n <= 52 -> R.raw.loc_limit_50
+        n <= 57 -> R.raw.loc_limit_55
+        n <= 62 -> R.raw.loc_limit_60
+        n <= 67 -> R.raw.loc_limit_65
+        n <= 72 -> R.raw.loc_limit_70
+        n <= 77 -> R.raw.loc_limit_75
+        n <= 81 -> R.raw.loc_limit_80
+        n <= 83 -> R.raw.loc_limit_82
+        n <= 87 -> R.raw.loc_limit_85
+        n <= 92 -> R.raw.loc_limit_90
+        n <= 97 -> R.raw.loc_limit_95
+        n <= 105 -> R.raw.loc_limit_100
+        n <= 115 -> R.raw.loc_limit_110
+        n <= 125 -> R.raw.loc_limit_120
+        n <= 135 -> R.raw.loc_limit_130
+        n <= 145 -> R.raw.loc_limit_140
+        n <= 155 -> R.raw.loc_limit_150
+        else -> R.raw.loc_limit_160
+    }
+
     /**
      * The What's here card (holding on the map): the place, and what's known about it as it comes in: the road (name, kind, number
      * and class for its badge), the speed limit, what the land is, the area, and how far it is from you.
@@ -8674,7 +8705,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (ahead < 0.0 || ahead > max(220.0, sp * 9.0)) continue
             val key = "${h.poi.kind}${Math.round(h.poi.pos.lat * 1e5)},${Math.round(h.poi.pos.lon * 1e5)}"
             if (!hzAlerted.add(key)) continue
-            if (h.poi.kind == "rail") { raiseAlert("rail", L.t("Level crossing ahead"), 6000); speak(L.t("Level crossing ahead"), true) }
+            if (h.poi.kind == "rail") { raiseAlert("rail", L.t("Level crossing ahead"), 6000); playRadarClips(R.raw.railroad_crossing_nearby) }
             else { raiseAlert("ford", L.t("Ford ahead: the road may be flooded"), 7000); speak(L.t("Ford ahead. The road may be flooded"), true) }
         }
 
@@ -8706,7 +8737,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             // the school well away from the street, joel941703-hash #462)
             } else if (prefs.b(PreferenceKeys.SCHOOLS, true) && ahead < 300.0 && h.side < 60.0 && RouteExtras.schoolTime(now) && hzAlerted.add(key)) {
                 raiseAlert("school", L.t("School ahead: {0}", h.poi.name), 5000)
-                speak(L.t("School ahead"), true)
+                playRadarClips(R.raw.alert_school_zone_ahead)
             }
         }
 
