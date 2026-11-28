@@ -6318,10 +6318,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     // ---- your own recorded speed bumps: Radar's alert loop, on the same fixed 250 m as Radar (never the cameras' warnAt) ----
-    private val bumpAlerted = HashMap<Long, LocalBump>()
+    private val bumpWarnedAt = HashMap<Long, Long>() // bump time -> last warn time (ms); the warning repeats every 60 s while the bump is still ahead
     private var lastBumpCheckAt = 0L
-    private var bumpPlayer: android.media.MediaPlayer? = null
-    private var bumpGain: android.media.audiofx.LoudnessEnhancer? = null
 
     /** Warns about your recorded bumps as you approach them. Runs on every GPS fix, throttled to one scan every 3 s. */
     private fun checkBumps(p: Fix) {
@@ -6330,8 +6328,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         if (!prefs.b(PreferenceKeys.BUMPS_LOCAL_WARN, true)) return
         val now = System.currentTimeMillis()
         // re-arm: a warned bump warns again once you are 450 m past it (Radar)
-        val it = bumpAlerted.entries.iterator()
-        while (it.hasNext()) { if (Geo.dist(p.pos, it.next().value.pos) > 450.0) it.remove() }
+        val all = localBumpsActive()
+        val it = bumpWarnedAt.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            val b = all.find { it.t == e.key }
+            if (b == null || Geo.dist(p.pos, b.pos) > 450.0) it.remove()
+        }
         // Radar Bot warns as soon as a trip starts near a bump, even before the car moves: with a route
         // running and the car barely moving, warn about any bump within 250 m (the heading isn't reliable
         // standing still, so the cone is skipped). Without a route, the speed gate stays, so a parked car
@@ -6342,63 +6345,45 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         lastBumpCheckAt = now
         // candidates: within 250 m, inside a ±60° cone of where you're heading (Radar's cone);
         // the cone is skipped when starting a trip standing still (no reliable heading yet)
-        val cand = localBumpsActive().filter { b ->
+        val cand = all.filter { b ->
             Geo.dist(p.pos, b.pos) <= 250.0 && (starting || abs(angDiff(Geo.bearing(p.pos, b.pos), p.heading)) <= 60.0)
         }
         if (cand.isEmpty()) return
-        // a zone: two single bumps (kind 14) 5–40 m apart warn once as "Speed bumps" (clip 16), not twice
+        // a zone: two single bumps (kind 14) 5–40 m apart warn once as "Speed bumps" (clip 16), not twice.
+        // The warning repeats every 60 s while the bump is still ahead, and stops the moment you pass it
+        // (a passed bump is behind you, outside the cone, so it is no longer a candidate).
         val singles = cand.filter { it.kind == 14 }.sortedBy { Geo.dist(p.pos, it.pos) }
         var zonePair: Pair<LocalBump, LocalBump>? = null
         outer@ for (a in singles) for (b in singles) {
-            if (a === b || a.t in bumpAlerted || b.t in bumpAlerted) continue
+            if (a === b) continue
+            if (now - (bumpWarnedAt[a.t] ?: 0L) < 60_000L || now - (bumpWarnedAt[b.t] ?: 0L) < 60_000L) continue
             if (Geo.dist(a.pos, b.pos) in 5.0..40.0) { zonePair = a to b; break@outer }
         }
         if (zonePair != null) {
-            bumpAlerted[zonePair.first.t] = zonePair.first
-            bumpAlerted[zonePair.second.t] = zonePair.second
+            bumpWarnedAt[zonePair.first.t] = now
+            bumpWarnedAt[zonePair.second.t] = now
             warnBump(16)
         }
-        // every other candidate warns once, with its own recorded clip
+        // every other candidate warns, repeating every 60 s while it is still ahead, with its own recorded clip
         for (b in cand) {
-            if (b.t in bumpAlerted) continue
-            bumpAlerted[b.t] = b
+            if (now - (bumpWarnedAt[b.t] ?: 0L) < 60_000L) continue
+            bumpWarnedAt[b.t] = now
             warnBump(b.kind)
         }
     }
 
-    /** The banner and the recorded Radar clip for a bump warning (no TTS: the user chose Radar's recorded voice). */
+    /** The banner and Radar's bump warning: Radar's own alert sound (the ring), then its recorded voice (no TTS). */
     private fun warnBump(kind: Int) {
         val text = when (kind) { 16 -> L.t("Speed bumps ahead"); 15 -> L.t("Rough road ahead"); else -> L.t("Speed bump ahead") }
         raiseAlert("bump", text, 5000)
-        chime(android.media.ToneGenerator.TONE_PROP_PROMPT)
-        playBumpClip(kind)
-    }
-
-    /** Plays one of Radar's recorded bump warnings from res/raw, with the Voice boost setting applied like the spoken directions. */
-    private fun playBumpClip(kind: Int) {
-        if (soundMode == 2 || quiet() || carHiddenQuiet()) return
-        val res = when (kind) { 16 -> R.raw.loc_radar_name_16; 15 -> R.raw.loc_radar_name_15; else -> R.raw.loc_radar_name_14 }
-        try {
-            bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
-            bumpPlayer = null
-            try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
-            val mp = android.media.MediaPlayer.create(ctx, res) ?: return
-            bumpPlayer = mp
-            mp.setAudioAttributes(speechAttrs)
-            phoneSpeaker()?.let { d -> try { mp.setPreferredDevice(d) } catch (e: Exception) { } }
-            val gainDb = prefs.i(PreferenceKeys.VOICE_GAIN, 0).coerceIn(0, 18)
-            if (gainDb > 0) try { bumpGain = android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain(gainDb * 100); setEnabled(true) } } catch (e: Throwable) { }
-            mp.setOnCompletionListener { try { it.release() } catch (e: Exception) { }; if (bumpPlayer === it) bumpPlayer = null; try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null }
-            mp.setOnErrorListener { m, _, _ -> try { m.release() } catch (e: Exception) { }; if (bumpPlayer === m) bumpPlayer = null; true }
-            mp.start()
-        } catch (e: Exception) { }
+        val ring = if (kind == 16) R.raw.radar_warn_bump_zone else R.raw.radar_warn_bump
+        val voice = when (kind) { 16 -> R.raw.loc_radar_name_16; 15 -> R.raw.loc_radar_name_15; else -> R.raw.loc_radar_name_14 }
+        playRadarClips(ring, voice)
     }
 
     /** Stops a bump clip that's playing (the route ended, or the app is closing). */
     private fun stopBumpClip() {
-        bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
-        bumpPlayer = null
-        try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
+        stopRadarClip()
     }
 
     // ---- Radar's voice for the fixed turn phrases (the user asked for Horizon's voice to sound like Radar Bot's) ----

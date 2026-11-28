@@ -21,7 +21,9 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - Each bump kind now has its own sign on the map: a single bump is the triangle with one hump, a speed-bumps zone is the same triangle with two humps, and a rough road is the same triangle with a wavy road (they all used to draw the same triangle)
 - The «No signal» message no longer appears when the offline search finds results (it made the search look like it had failed)
 - A traffic-jam report (the red circle with three cars) can now be tapped and removed like any other report — the tap used to ignore it, so it stayed on the map forever
-- The bump warning now rings (a beep) with the voice clip, so it gets your attention instead of just speaking once
+- The bump warning now rings with Radar's own alert sound (its warn_bump sound), then its recorded voice, instead of just speaking once with no ring
+- The bump warning repeats every 60 seconds while the bump is still ahead of you, and stops the moment you pass it (a passed bump is behind you, so the warning stops at once)
+- Offline search for a kind (مسجد، مستشفى، صيدلية…) now reads the whole list instead of just the indexed lines, so it finds every place of that kind even when its name doesn't carry the word — before, the word index only returned names containing the word, and the rest were missed
 
 ## 1.0.1045 (fork)
 

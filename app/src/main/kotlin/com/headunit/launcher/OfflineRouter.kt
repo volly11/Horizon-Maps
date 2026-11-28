@@ -571,6 +571,11 @@ object OfflineRouter {
 
         val prev = placeCaches[f.path]
         val stamp = f.lastModified()
+        // a category word ("مسجد") matches places by their kind, not by a word in the name, and the word index only
+        // knows name words: the index would miss every place of that kind whose name doesn't carry the word, so a
+        // category search reads the whole list instead of just the indexed lines
+        val hasCategory = words.any { kindForQuery(it) != null }
+        val useCache = !hasCategory && prev != null && prev.path == f.path && prev.stamp == stamp && refines(prev.words, words)
         // checks just the lines at [lines] (file offsets, in file order, so reads go forward through the file); false if replaced
         fun scanLines(lines: LongArray, count: Int): Boolean {
             java.io.RandomAccessFile(f, "r").use { raf ->
@@ -591,8 +596,8 @@ object OfflineRouter {
             return true
         }
         try {
-            val indexed = if (prev != null && prev.path == f.path && prev.stamp == stamp && refines(prev.words, words)) null else indexLookup(File(d, "names.idx"), words, alive)
-            if (prev != null && prev.path == f.path && prev.stamp == stamp && refines(prev.words, words)) {
+            val indexed = if (useCache || hasCategory) null else indexLookup(File(d, "names.idx"), words, alive)
+            if (useCache) {
                 // only the lines the shorter search found
                 if (!scanLines(prev.offs, prev.n)) return emptyList()
             } else if (indexed != null) {
