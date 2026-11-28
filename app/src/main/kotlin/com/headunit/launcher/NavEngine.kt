@@ -6370,6 +6370,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     private fun warnBump(kind: Int) {
         val text = when (kind) { 16 -> L.t("Speed bumps ahead"); 15 -> L.t("Rough road ahead"); else -> L.t("Speed bump ahead") }
         raiseAlert("bump", text, 5000)
+        chime(android.media.ToneGenerator.TONE_PROP_PROMPT)
         playBumpClip(kind)
     }
 

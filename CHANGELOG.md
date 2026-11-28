@@ -20,6 +20,8 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - The Report button (megaphone) now stays in the rail while navigating in portrait, so a bump can be recorded mid-trip (it used to live only in the trip sheet on a route)
 - Each bump kind now has its own sign on the map: a single bump is the triangle with one hump, a speed-bumps zone is the same triangle with two humps, and a rough road is the same triangle with a wavy road (they all used to draw the same triangle)
 - The «No signal» message no longer appears when the offline search finds results (it made the search look like it had failed)
+- A traffic-jam report (the red circle with three cars) can now be tapped and removed like any other report — the tap used to ignore it, so it stayed on the map forever
+- The bump warning now rings (a beep) with the voice clip, so it gets your attention instead of just speaking once
 
 ## 1.0.1045 (fork)
 
