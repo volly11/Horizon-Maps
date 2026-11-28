@@ -2559,7 +2559,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 results = local
                 if (local.isEmpty()) toast(L.t(if (OfflinePlaces.installed(ctx) || OfflineRouter.hasPlaces(ctx) || OfflineRouter.hasAddresses(ctx)) "No signal, and nothing saved or downloaded matches" else "No signal. Download the offline pack or place names in Settings > Offline maps to search with no signal"), 4500)
                 if (NetHealth.clockLooksWrong()) toast(L.t("The head unit's date and time look wrong. Set them right in its settings: until then, maps, search and routes can't connect even with signal."), 8000)
-                else toast(L.t("No signal: showing saved places and offline towns"), 3000)
+                // no "No signal" message when offline results were found: it made the search look like it
+                // had failed even though the offline pack had matched
                 return@launch
             }
             if (osmOnly) {
