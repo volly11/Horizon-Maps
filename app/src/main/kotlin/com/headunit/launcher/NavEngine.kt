@@ -6147,7 +6147,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         for (b in list) sig = sig * 31 + b.t.toInt() + b.kind
         if (sig == localBumpSig) return
         localBumpSig = sig
-        try { map.setLocalBumps(list.map { it.pos }) } catch (e: Exception) { }
+        try { map.setLocalBumps(list) } catch (e: Exception) { }
     }
 
     /** Electric car with "Show petrol stations too" off: the Fuel button gives way to Charging (and Toilets fills the gap). */
@@ -6397,6 +6397,100 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         bumpPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
         bumpPlayer = null
         try { bumpGain?.release() } catch (e: Throwable) { }; bumpGain = null
+    }
+
+    // ---- Radar's voice for the fixed turn phrases (the user asked for Horizon's voice to sound like Radar Bot's) ----
+    // The turn calls, "you have arrived" and "recalculating" are fixed phrases, so they play Radar's recorded
+    // Egyptian clips instead of the phone's text-to-speech. Street names and distances the clips can't say are
+    // skipped (the screen shows them); the distance is said with Radar's distance clips where it fits.
+    private var radarPlayer: android.media.MediaPlayer? = null
+    private var radarGain: android.media.audiofx.LoudnessEnhancer? = null
+    private val radarQueue = ArrayDeque<Int>()
+
+    /** Plays Radar clips one after another (distance, then the turn). A new call replaces what's queued. */
+    private fun playRadarClips(vararg res: Int) {
+        if (soundMode == 2 || quiet() || carHiddenQuiet()) return
+        radarQueue.clear()
+        radarQueue.addAll(res.filter { it != 0 })
+        playNextRadarClip()
+    }
+
+    private fun playNextRadarClip() {
+        val res = radarQueue.removeFirstOrNull() ?: return
+        try {
+            radarPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
+            radarPlayer = null
+            try { radarGain?.release() } catch (e: Throwable) { }; radarGain = null
+            val mp = android.media.MediaPlayer.create(ctx, res) ?: run { playNextRadarClip(); return }
+            radarPlayer = mp
+            mp.setAudioAttributes(speechAttrs)
+            phoneSpeaker()?.let { d -> try { mp.setPreferredDevice(d) } catch (e: Exception) { } }
+            val gainDb = prefs.i(PreferenceKeys.VOICE_GAIN, 0).coerceIn(0, 18)
+            if (gainDb > 0) try { radarGain = android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain(gainDb * 100); setEnabled(true) } } catch (e: Throwable) { }
+            mp.setOnCompletionListener { try { it.release() } catch (e: Exception) { }; if (radarPlayer === it) radarPlayer = null; try { radarGain?.release() } catch (e: Throwable) { }; radarGain = null; playNextRadarClip() }
+            mp.setOnErrorListener { m, _, _ -> try { m.release() } catch (e: Exception) { }; if (radarPlayer === m) radarPlayer = null; try { radarGain?.release() } catch (e: Throwable) { }; radarGain = null; playNextRadarClip(); true }
+            mp.start()
+        } catch (e: Exception) { playNextRadarClip() }
+    }
+
+    /** Stops a Radar turn clip that's playing (the route ended, or the app is closing). */
+    private fun stopRadarClip() {
+        radarQueue.clear()
+        radarPlayer?.let { try { it.stop() } catch (e: Exception) { }; try { it.release() } catch (e: Exception) { } }
+        radarPlayer = null
+        try { radarGain?.release() } catch (e: Throwable) { }; radarGain = null
+    }
+
+    /** The Radar clip for a turn maneuver (0 = no clip: the phone's voice says it instead). */
+    private fun radarManeuverRes(maneuver: String, roundExit: Int): Int {
+        val u = maneuver.uppercase()
+        if (u.startsWith("ROUNDABOUT")) {
+            return when (roundExit) {
+                1 -> R.raw.msdkui_maneuver_turn_roundabout_exit_1
+                2 -> R.raw.msdkui_maneuver_turn_roundabout_exit_2
+                3 -> R.raw.msdkui_maneuver_turn_roundabout_exit_3
+                4 -> R.raw.msdkui_maneuver_turn_roundabout_exit_4
+                5 -> R.raw.msdkui_maneuver_turn_roundabout_exit_5
+                6 -> R.raw.msdkui_maneuver_turn_roundabout_exit_6
+                7 -> R.raw.msdkui_maneuver_turn_roundabout_exit_7
+                8 -> R.raw.msdkui_maneuver_turn_roundabout_exit_8
+                9 -> R.raw.msdkui_maneuver_turn_roundabout_exit_9
+                10 -> R.raw.msdkui_maneuver_turn_roundabout_exit_10
+                11 -> R.raw.msdkui_maneuver_turn_roundabout_exit_11
+                12 -> R.raw.msdkui_maneuver_turn_roundabout_exit_12
+                else -> R.raw.nav_enter_roundabout
+            }
+        }
+        return when (u) {
+            "TURN_LEFT" -> R.raw.msdkui_maneuver_turn_left
+            "TURN_RIGHT" -> R.raw.msdkui_maneuver_turn_right
+            "SHARP_LEFT" -> R.raw.msdkui_maneuver_turn_sharply_left
+            "SHARP_RIGHT" -> R.raw.msdkui_maneuver_turn_sharply_right
+            "BEAR_LEFT" -> R.raw.msdkui_maneuver_turn_slightly_left
+            "BEAR_RIGHT" -> R.raw.msdkui_maneuver_turn_slightly_right
+            "KEEP_LEFT" -> R.raw.msdkui_maneuver_turn_keep_left
+            "KEEP_RIGHT" -> R.raw.msdkui_maneuver_turn_keep_right
+            "KEEP_MIDDLE", "KEEP_CENTER" -> R.raw.msdkui_maneuver_turn_keep_middle
+            "MAKE_UTURN", "TRY_MAKE_UTURN" -> R.raw.msdkui_maneuver_uturn
+            "STRAIGHT", "FOLLOW" -> R.raw.nav_continue_straight_short
+            else -> 0
+        }
+    }
+
+    /** The Radar clip for a distance (the nearest one the pack has). */
+    private fun radarDistanceRes(d: Double): Int = when {
+        d <= 75.0 -> R.raw.distance_50_0m
+        d <= 125.0 -> R.raw.distance_100_0m
+        d <= 175.0 -> R.raw.distance_150_0m
+        d <= 225.0 -> R.raw.distance_200_0m
+        d <= 275.0 -> R.raw.distance_250_0m
+        d <= 350.0 -> R.raw.distance_300_0m
+        d <= 450.0 -> R.raw.distance_400_0m
+        d <= 550.0 -> R.raw.distance_500_0m
+        d <= 800.0 -> R.raw.distance_600_0m
+        d <= 1250.0 -> R.raw.distance_1_0km
+        d <= 1750.0 -> R.raw.distance_1_5km
+        else -> R.raw.distance_2_0km
     }
 
     /**
@@ -7495,17 +7589,31 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             val fFrom = if (familiar) 330.0 else 520.0
             // a heads-up well ahead on fast roads, then the main call-out, then the final one right at the junction (20–25 m out,
             // like Radar Bot: the old final call at 120 m came while the turn was still a way off)
-            // (the early heads-up names just this turn: the one after it was said three times over, from 1.5 km out)
-            if (!phantom && !familiar && d <= 1700 && d > 1100 && p0Speed() > 18.0 && !arriving && said.add("${sk}e"))
-                speak(L.t("In {0}, {1}", Geo.spoken(d, imperial), smartPhrase(cur, null, word, tail)))
-            if (!phantom && d <= fFrom && d > 200 && said.add("${sk}f"))
-                speak(if (lmPhrase.isNotEmpty()) lmPhrase + lane else if (arriving) L.t("In {0}, you will arrive", Geo.spoken(d, imperial)) + (if (side.isNotEmpty()) ". " + L.t("Your destination is on the $side") else "") else L.t("In {0}, {1}", Geo.spoken(d, imperial), phrase) + lane)
-            // (the last call, close to it: just what to do, not the road names and signs again if the call before had them: they were
-            // spoken three times over, "towards Josep Street, Josep Street…", then again at the junction)
+            if (!phantom && !familiar && d <= 1700 && d > 1100 && p0Speed() > 18.0 && !arriving && said.add("${sk}e")) {
+                // Radar's voice: the distance, then the turn (street names can't be recorded, the screen shows them)
+                val mRes = radarManeuverRes(cur.maneuver, cur.roundExit)
+                if (mRes != 0) playRadarClips(radarDistanceRes(d), mRes)
+                else speak(L.t("In {0}, {1}", Geo.spoken(d, imperial), phrase))
+            }
+            if (!phantom && d <= fFrom && d > 200 && said.add("${sk}f")) {
+                if (arriving) speak(L.t("In {0}, you will arrive", Geo.spoken(d, imperial)) + (if (side.isNotEmpty()) ". " + L.t("Your destination is on the $side") else ""))
+                else {
+                    val mRes = radarManeuverRes(cur.maneuver, cur.roundExit)
+                    if (mRes != 0) playRadarClips(radarDistanceRes(d), mRes)
+                    else speak(if (lmPhrase.isNotEmpty()) lmPhrase + lane else L.t("In {0}, {1}", Geo.spoken(d, imperial), phrase) + lane)
+                }
+            }
+            // (the last call, close to it: just what to do, not the road names and signs again if the call before had them)
             // (arriving keeps its old 120 m call: only turns move to 20–25 m)
             val finalPhrase = if (said.contains("${sk}f") || said.contains("${sk}e")) smartPhrase(cur, null, word, "", brief = true) else phrase
-            if (!phantom && d <= (if (arriving) 120.0 else 25.0) && said.add("${sk}n"))
-                speak(if (arriving) (if (side.isNotEmpty()) L.t("Your destination is on the $side") else L.t("You have arrived")) else if (lmPhrase.isNotEmpty()) lmPhrase else finalPhrase.replaceFirstChar { it.uppercase() })
+            if (!phantom && d <= (if (arriving) 120.0 else 25.0) && said.add("${sk}n")) {
+                if (arriving) playRadarClips(R.raw.destination_reached)
+                else {
+                    val mRes = radarManeuverRes(cur.maneuver, cur.roundExit)
+                    if (mRes != 0) playRadarClips(mRes)
+                    else speak(if (lmPhrase.isNotEmpty()) lmPhrase else finalPhrase.replaceFirstChar { it.uppercase() })
+                }
+            }
         }
         // a route that stops short of the destination (the downloaded map ran out): at its end, plan on from here instead
         if (shortRoute && rem < 200) {

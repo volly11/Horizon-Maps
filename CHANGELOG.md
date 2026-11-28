@@ -8,11 +8,16 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - Walk mode on the phone: when you drive to a car park near your destination, the arrival card has Walk to <destination>, and the Your car card's Walk back now walks you back to where you parked. Both stay in the app: a walking route with a line on the map, the next turn and how far it is, the minutes and distance left, and an End button; the map moves in closer, and it finishes by itself with "You've reached ..." when you get there (with Walk back from the destination). Walking routes come from your Mapbox token or TomTom key; with neither, or no signal, walking directions open in another maps app
 - Next services card: tap it to add the services as a stop on your way (it goes in its place among your other stops, and a small + shows it can be tapped)
 
+### New
+- Radar's voice for the fixed turn phrases: «لف يمين»، «لف شمال»، الدوران والرجوع والوصول بقت بصوت رادار المصري بدل صوت التليفون (أسماء الشوارع مش بتتسجل فبتتقال بصوت التليفون أو بتتشال، والشاشة بتعرضها)
+- Offline search now finds a place by its kind: «مسجد» يجيب كل المساجد القريبة حتى لو اسمها مش فيه كلمة مسجد، ونفس الحكاية للمستشفى والصيدلية والكافيه والمطعم وغيرهم
+
 ### Fixed
 - Arrive on your side of the road only where it matters: on a quiet street (a residential road, signed under about 40 mph and with no route number) the route no longer goes up the road to turn round just to put your destination on the kerb side. It is planned plainly to the door, and if you are level with the destination while the route still goes on past it, it is planned again once from there. Main roads, motorways and dual carriageways keep arriving on your side, as before
 - Walk back to your car opened as a drive: on some phones Horizon Nav itself answered the walking request and started driving there. Now it walks you there itself, or opens another maps app and never Horizon Nav
 - Bump voice warning now speaks when a trip starts near a bump you recorded, even before the car moves (it was silent while standing still — the warning needed the car to be moving)
 - The Report button (megaphone) now stays in the rail while navigating in portrait, so a bump can be recorded mid-trip (it used to live only in the trip sheet on a route)
+- Each bump kind now has its own sign on the map: a single bump is the triangle with one hump, a speed-bumps zone is the same triangle with two humps, and a rough road is the same triangle with a wavy road (they all used to draw the same triangle)
 
 ## 1.0.1045 (fork)
 

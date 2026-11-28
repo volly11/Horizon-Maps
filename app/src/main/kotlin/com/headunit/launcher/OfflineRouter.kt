@@ -395,6 +395,24 @@ object OfflineRouter {
     /** Arabic search letters, forgiving: ة and ه, ى and ي, and أ/إ/آ and ا all match each other. */
     private fun normAr(s: String): String = s.replace('ة', 'ه').replace('ى', 'ي').replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
 
+    /** An Arabic category word ("مسجد") and the place kind it means, so a category search finds every
+     * place of that kind even when its name doesn't carry the word. */
+    private fun kindForQuery(w: String): String? = when (normAr(w)) {
+        "مسجد", "جامع", "مصلي" -> "Place of worship"
+        "مستشفي" -> "Hospital"
+        "صيدليه" -> "Pharmacy"
+        "كافيه", "مقهي", "قهوه" -> "Cafe"
+        "مطعم" -> "Restaurant"
+        "محطه" -> "Station"
+        "بنزينه", "وقود" -> "Fuel"
+        "مدرسه" -> "School"
+        "فندق" -> "Hotel"
+        "سوبرماركت", "بقاله" -> "Supermarket"
+        "بنك" -> "Bank"
+        "عياده" -> "Clinic"
+        else -> null
+    }
+
     private fun wordStartIn(name: String, w: String): Boolean {
         val n = normAr(name); val q = normAr(w)
         var i = n.indexOf(q)
@@ -484,28 +502,41 @@ object OfflineRouter {
             var t = ls
             while (t < le && buf[t] != tab) t++
             if (t >= le) return
-            if (!nameMatches(buf, ls, t, ascii)) return
-            if (accented.isNotEmpty()) { val nm = String(buf, ls, t - ls, Charsets.UTF_8).lowercase(); if (!accented.all { wordStartIn(nm, it) }) return }
+            // the kind is the field after the name: a category word ("مسجد") matches every place of that kind,
+            // even when the name doesn't carry the word (Radar's search works this way). The other words still
+            // have to be word-starts in the name, so "مسجد النور" finds mosques called النور, not every mosque.
+            var t2 = t + 1; while (t2 < le && buf[t2] != tab) t2++
+            if (t2 >= le) return
+            val kind = String(buf, t + 1, t2 - t - 1, Charsets.UTF_8)
+            val catKinds = words.mapNotNull { kindForQuery(it) }
+            val otherAscii = words.filter { kindForQuery(it) == null && it.all { c -> c.code < 128 } }.map { it.toByteArray(Charsets.UTF_8) }
+            val otherAccented = words.filter { kindForQuery(it) == null && it.any { c -> c.code >= 128 } }
+            val kindHit = catKinds.isNotEmpty() && catKinds.any { k -> kind == k || (k == "Station" && kind == "Bus station") } &&
+                nameMatches(buf, ls, t, otherAscii) &&
+                (otherAccented.isEmpty() || run { val nm = String(buf, ls, t - ls, Charsets.UTF_8).lowercase(); otherAccented.all { wordStartIn(nm, it) } })
+            val nameHit = nameMatches(buf, ls, t, ascii) && (accented.isEmpty() || run { val nm = String(buf, ls, t - ls, Charsets.UTF_8).lowercase(); accented.all { wordStartIn(nm, it) } })
+            if (!nameHit && !kindHit) return
             if (!overflow) {
                 if (n == offs.size) { if (n >= 60_000) overflow = true else offs = offs.copyOf(n * 2) }
                 if (!overflow) offs[n++] = off
             }
-            // kind, lat, lon after the name; longitude ends at the next tab (or the end of the line),
+            // lat, lon after the kind; longitude ends at the next tab (or the end of the line),
             // and a 5th field after it is the opening hours ("Mo-Sa 07:00-22:00")
-            var t2 = t + 1; while (t2 < le && buf[t2] != tab) t2++
             var t3 = t2 + 1; while (t3 < le && buf[t3] != tab) t3++
-            if (t2 >= le || t3 >= le) return
+            if (t3 >= le) return
             val la = String(buf, t2 + 1, t3 - t2 - 1, Charsets.US_ASCII).toDoubleOrNull() ?: return
             var t4 = t3 + 1; while (t4 < le && buf[t4] != tab) t4++
             val lo = String(buf, t3 + 1, t4 - t3 - 1, Charsets.US_ASCII).trim().toDoubleOrNull() ?: return
             val hours = if (t4 < le) String(buf, t4 + 1, le - t4 - 1, Charsets.UTF_8) else ""
             val pos = LL(la, lo)
-            val starts = if (firstAscii && t - ls >= first.size && (first.indices).all { k -> low(buf[ls + k]) == first[k] }) 0.0
-                         else if (!firstAscii && String(buf, ls, t - ls, Charsets.UTF_8).lowercase().startsWith(words[0])) 0.0 else 1.0
+            // an exact name start first, then a kind match, then a name word-start, then distance
+            val starts = if (nameHit && firstAscii && t - ls >= first.size && (first.indices).all { k -> low(buf[ls + k]) == first[k] }) 0.0
+                         else if (nameHit && !firstAscii && String(buf, ls, t - ls, Charsets.UTF_8).lowercase().startsWith(words[0])) 0.0
+                         else if (kindHit) 0.5 else 1.0
             val far = if (near != null) minOf(Geo.dist(near, pos) / 1000.0, 999.0) else 0.0
             val score = starts * 1e6 + far
             if (top.size < 8 || score < top.last().score) {
-                top += Hit(score, Place(String(buf, ls, t - ls, Charsets.UTF_8), String(buf, t + 1, t2 - t - 1, Charsets.UTF_8) + L.t(" · offline") + openText(hours), pos, hours = hours))
+                top += Hit(score, Place(String(buf, ls, t - ls, Charsets.UTF_8), kind + L.t(" · offline") + openText(hours), pos, hours = hours))
                 top.sortBy { it.score }
                 if (top.size > 8) top.removeAt(top.size - 1)
             }

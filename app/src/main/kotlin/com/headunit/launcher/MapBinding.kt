@@ -1310,9 +1310,11 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     /** Speed bumps and raised tables on the active route, from the same OpenStreetMap lookup as route warnings. */
     private var speedBumps: List<LL> = emptyList()
     private fun speedBumpFeats(): List<Feature> = speedBumps.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }
-    /** Your own recorded speed bumps (drawn with Radar's icon, on their own layer, so they never mix with OSM bumps). */
-    private var localBumps: List<LL> = emptyList()
-    private fun localBumpFeats(): List<Feature> = localBumps.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }
+    /** Your own recorded speed bumps (drawn with Radar's icon, on their own layer, so they never mix with OSM bumps).
+     * Each kind has its own sign: a single bump (14) is the Radar triangle with one hump, a speed-bumps zone (16)
+     * is the same triangle with two humps, and a rough road (15) is the same triangle with a wavy road. */
+    private var localBumps: List<NavEngine.LocalBump> = emptyList()
+    private fun localBumpFeats(kind: Int): List<Feature> = localBumps.filter { it.kind == kind }.map { Feature.fromGeometry(Point.fromLngLat(it.pos.lon, it.pos.lat)) }
 
     private fun zebraFeats(): List<Feature> = crossings.map { (p, b, _) ->
         Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also { it.addNumberProperty("r", b) }
@@ -1400,19 +1402,23 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     }
 
     /** Your own recorded speed bumps, drawn with Radar's own bump icon (not the yellow OSM diamond). */
-    fun setLocalBumps(list: List<LL>) {
+    fun setLocalBumps(list: List<NavEngine.LocalBump>) {
         main0.post {
             localBumps = list
-            try { src("dl-local-bumps")?.featureCollection(FeatureCollection.fromFeatures(localBumpFeats())) } catch (e: Throwable) { }
+            try {
+                src("dl-local-bumps-14")?.featureCollection(FeatureCollection.fromFeatures(localBumpFeats(14)))
+                src("dl-local-bumps-15")?.featureCollection(FeatureCollection.fromFeatures(localBumpFeats(15)))
+                src("dl-local-bumps-16")?.featureCollection(FeatureCollection.fromFeatures(localBumpFeats(16)))
+            } catch (e: Throwable) { }
         }
     }
 
-    /** Radar's bump icon (the white warning triangle with the hump, res/drawable/icon_alert_14.xml), drawn to a bitmap. */
-    private fun radarBumpBitmap(): Bitmap {
+    /** A bump sign (the white warning triangle, res/drawable/icon_alert_*.xml), drawn to a bitmap. */
+    private fun bumpBitmap(res: Int): Bitmap {
         // the vector is 92.8 dp across: a 96 dp bitmap holds it whole on any density (a fixed pixel size would crop it on dense screens)
         val size = (96f * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(96)
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val d = try { ctx.getDrawable(R.drawable.icon_alert_14) } catch (e: Exception) { null }
+        val d = try { ctx.getDrawable(res) } catch (e: Exception) { null }
         if (d == null) return speedBumpBitmap()
         d.setBounds(0, 0, size, size)
         d.draw(Canvas(bmp))
@@ -2798,12 +2804,22 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
         addL(st, SymbolLayer("dl-bump", "dl-bumps").inSlot(TOP).iconImage("dl-bump").iconAllowOverlap(true).iconIgnorePlacement(true)
             .iconAnchor(IconAnchor.BOTTOM).iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0)
             .iconSize(sized("dl-bump") { signSize("dl-bump", SIGN_SMALL) }).minZoom(14.0))
-        // your own recorded speed bumps: Radar's triangle icon, on a layer of their own (same size treatment as the OSM bumps)
-        addImg(st, "dl-bump-local", radarBumpBitmap())
-        addS(st, GeoJsonSource.Builder("dl-local-bumps").featureCollection(FeatureCollection.fromFeatures(localBumpFeats())).build())
-        addL(st, SymbolLayer("dl-local-bump", "dl-local-bumps").inSlot(TOP).iconImage("dl-bump-local").iconAllowOverlap(true).iconIgnorePlacement(true)
+        // your own recorded speed bumps: one layer per kind, each with its own sign (same size treatment as the OSM bumps)
+        addImg(st, "dl-bump-local-14", bumpBitmap(R.drawable.icon_alert_14))
+        addImg(st, "dl-bump-local-15", bumpBitmap(R.drawable.icon_alert_15))
+        addImg(st, "dl-bump-local-16", bumpBitmap(R.drawable.icon_alert_16))
+        addS(st, GeoJsonSource.Builder("dl-local-bumps-14").featureCollection(FeatureCollection.fromFeatures(localBumpFeats(14))).build())
+        addS(st, GeoJsonSource.Builder("dl-local-bumps-15").featureCollection(FeatureCollection.fromFeatures(localBumpFeats(15))).build())
+        addS(st, GeoJsonSource.Builder("dl-local-bumps-16").featureCollection(FeatureCollection.fromFeatures(localBumpFeats(16))).build())
+        addL(st, SymbolLayer("dl-local-bump-14", "dl-local-bumps-14").inSlot(TOP).iconImage("dl-bump-local-14").iconAllowOverlap(true).iconIgnorePlacement(true)
             .iconAnchor(IconAnchor.BOTTOM).iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0)
-            .iconSize(sized("dl-bump-local") { signSize("dl-bump-local", SIGN_SMALL) }).minZoom(14.0))
+            .iconSize(sized("dl-bump-local-14") { signSize("dl-bump-local-14", SIGN_SMALL) }).minZoom(14.0))
+        addL(st, SymbolLayer("dl-local-bump-15", "dl-local-bumps-15").inSlot(TOP).iconImage("dl-bump-local-15").iconAllowOverlap(true).iconIgnorePlacement(true)
+            .iconAnchor(IconAnchor.BOTTOM).iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0)
+            .iconSize(sized("dl-bump-local-15") { signSize("dl-bump-local-15", SIGN_SMALL) }).minZoom(14.0))
+        addL(st, SymbolLayer("dl-local-bump-16", "dl-local-bumps-16").inSlot(TOP).iconImage("dl-bump-local-16").iconAllowOverlap(true).iconIgnorePlacement(true)
+            .iconAnchor(IconAnchor.BOTTOM).iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0)
+            .iconSize(sized("dl-bump-local-16") { signSize("dl-bump-local-16", SIGN_SMALL) }).minZoom(14.0))
         // a GPX track you're looking at or driving (GitHub #153): pink, under the routes, with its start (green) and end (red)
         addS(st, GeoJsonSource.Builder("dl-track").featureCollection(trackFeatures()).build())
         addL(st, ln("dl-track-line", "dl-track").filter(Expression.eq(Expression.geometryType(), Expression.literal("LineString")))
@@ -3511,7 +3527,8 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
         val reach = 28f * mapView.resources.displayMetrics.density
         var best: LL? = null
         var bd = reach * reach
-        for (p in localBumps) {
+        for (b in localBumps) {
+            val p = b.pos
             val px = try { mbMap.pixelForCoordinate(Point.fromLngLat(p.lon, p.lat)) } catch (e: Throwable) { continue }
             val dx = px.x.toFloat() - sp.x
             val dy = px.y.toFloat() - sp.y
