@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.headunit.launcher.BuildConfig
+import com.headunit.launcher.CarCare
 import com.headunit.launcher.FuelFinder
 import com.headunit.launcher.Geo
 import com.headunit.launcher.L
@@ -125,6 +126,7 @@ private val sections: List<Section> get() = listOf(
     Section(L.t("Performance"), L.t("Smoothness on slower head units, demo"), Icons.Rounded.Speed, Color(0xFF9CA4BF)),
     Section(L.t("Keys & accounts"), L.t("Map keys and search"), Icons.Rounded.VpnKey, Color(0xFF9CA4BF)),
     Section(L.t("About & backup"), L.t("Feedback, updates, permissions, backup"), Icons.Rounded.Info, Color(0xFF9CA4BF)),
+    Section(L.t("My car"), L.t("Oil, fuel, maintenance, last trip"), Icons.Rounded.DriveEta, Color(0xFF34A853)),
 )
 
 /** Every setting in one screen: sections on the left, the chosen section on the right, in the map screen's soft style. */
@@ -293,7 +295,8 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
                         14 -> AndroidAutoSection(prefs)
                         15 -> PerformanceSection(prefs)
                         16 -> KeysSection(prefs, engine)
-                        else -> AboutSection(prefs, engine)
+                        17 -> AboutSection(prefs, engine)
+                        else -> CarSection(prefs, engine)
                     }
                 }
              }
@@ -2173,4 +2176,132 @@ private fun PlayBanner(c: Vw, onClick: () -> Unit) {
 internal fun pinTurnCard(prefs: Prefs) {
     val plain = listOf(PreferenceKeys.CAR_TURN_ARROW, PreferenceKeys.CAR_TURN_WIDTH, PreferenceKeys.CAR_TURN_HEIGHT).all { prefs.i(it, 100) == 100 }
     prefs.put(PreferenceKeys.CAR_TURN_AT_SCALE, if (plain) 0 else prefs.i(PreferenceKeys.CARSCALE, 100).coerceIn(40, 300))
+// ------------------------------------------------------------------ My car (1.0.1049)
+
+/** Egyptian pounds with no trailing zeros (500, not 500.00). */
+private fun fmtEgp(v: Double): String =
+    if (v == kotlin.math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
+
+@Composable
+private fun CarSection(prefs: Prefs, engine: NavEngine) {
+    val fmtDate = com.headunit.launcher.Clock.format("EEE d MMM, HH:mm")
+    val imp = engine.imperial
+    val unit = if (imp) "mph" else "km/h"
+    val k = if (imp) 0.621371 else 1.0
+
+    // ---- the last trip
+    val lastRaw = prefs.s(PreferenceKeys.CAR_LAST_TRIP, "")
+    val last = remember(lastRaw) { CarCare.lastTrip(prefs) }
+    SGroup(L.t("Last trip")) {
+        if (last == null) SNote(L.t("No trip yet. After a drive, its time, distance and top speed show here."))
+        else SItem(
+            fmtDate.format(java.util.Date(last.atMs)) + (if (last.dest.isNotBlank()) " → " + last.dest else ""),
+            L.t("{0} · {1} · top {2} {3}", Geo.fmtDur(last.durMin * 60.0), Geo.fmtDist(last.distKm * 1000.0, imp), Math.round(last.maxKmh * k), unit),
+        )
+    }
+
+    // ---- oil change
+    // (the fields re-read the saved values whenever they change elsewhere, e.g. the maintenance row)
+    val oilIntervalRaw = prefs.s(PreferenceKeys.CAR_OIL_INTERVAL, "")
+    var oilInterval by remember(oilIntervalRaw) { mutableStateOf(CarCare.oilIntervalKm(prefs).toString()) }
+    val oilOdoRaw = prefs.s(PreferenceKeys.CAR_OIL_ODO, "")
+    var oilOdo by remember(oilOdoRaw) { mutableStateOf(CarCare.oilOdoKm(prefs).takeIf { it > 0 }?.let { CarCare.fmtOdo(it) } ?: "") }
+    val odoNowRaw = prefs.s(PreferenceKeys.CAR_ODO, "")
+    var odoNow by remember(odoNowRaw) { mutableStateOf(CarCare.odometerKm(prefs).takeIf { it > 0 }?.let { CarCare.fmtOdo(it) } ?: "") }
+    val oilRemRaw = prefs.s(PreferenceKeys.CAR_OIL_ODO, "") + prefs.s(PreferenceKeys.CAR_ODO, "") + prefs.s(PreferenceKeys.CAR_OIL_INTERVAL, "")
+    val oilRem = remember(oilRemRaw) { CarCare.oilRemainingKm(prefs) }
+    SGroup(L.t("Oil change"), footer = L.t("Type the odometer reading from the dashboard. The remaining kilometres are exact: the interval minus what you have driven since the last change.")) {
+        SFieldItem(L.t("Change the oil every (km)"), oilInterval, number = true) { oilInterval = it.filter { c -> c.isDigit() } }
+        SFieldItem(L.t("Odometer at the last oil change (km)"), oilOdo, number = true) { oilOdo = it.filter { c -> c.isDigit() || c == '.' } }
+        SFieldItem(L.t("Current odometer (km)"), odoNow, number = true) { odoNow = it.filter { c -> c.isDigit() || c == '.' } }
+        SItem(L.t("Kilometres left until the next oil change"), oilRem?.let { if (it < 0) L.t("Overdue by {0} km", -it) else L.t("{0} km", it) } ?: L.t("Set the oil change up first"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SButton(L.t("Save"), primary = true) {
+                oilInterval.toIntOrNull()?.let { prefs.put(PreferenceKeys.CAR_OIL_INTERVAL, it.coerceIn(1000, 20000).toString()) }
+                oilOdo.toDoubleOrNull()?.takeIf { it > 0 }?.let { prefs.put(PreferenceKeys.CAR_OIL_ODO, it.toString()) }
+                odoNow.toDoubleOrNull()?.takeIf { it > 0 }?.let { CarCare.setOdometer(prefs, it) }
+                engine.toast(L.t("Saved"), 2000)
+            }
+            SButton(L.t("I changed the oil now"), primary = true) {
+                val o = odoNow.toDoubleOrNull()
+                if (o != null && o > 0) {
+                    CarCare.recordOilChange(prefs, o, oilInterval.toIntOrNull() ?: 5000)
+                    oilOdo = CarCare.fmtOdo(o)
+                    engine.toast(L.t("Oil change recorded"), 2500)
+                } else engine.toast(L.t("Type the current odometer first"), 3000)
+            }
+        }
+    }
+
+    // ---- fuel log
+    var fPaid by remember { mutableStateOf("") }
+    var fPrice by remember { mutableStateOf("") }
+    var fOdo by remember { mutableStateOf("") }
+    var fMsg by remember { mutableStateOf<String?>(null) }
+    val logRaw = prefs.s(PreferenceKeys.CAR_FUEL_LOG, "")
+    val log = remember(logRaw) { CarCare.fuelLog(prefs) }
+    val latest = CarCare.latestKmPerL(log)
+    val avg = CarCare.avgKmPerL(log)
+    SGroup(L.t("Fuel log"), footer = L.t("Fill up, type what you paid, the price per litre and the odometer. The next fill-up shows how many kilometres each litre gave you: the distance driven divided by the litres of that fill-up.")) {
+        SItem(L.t("Latest consumption"), latest?.let { CarCare.fmtKmPerL(it) + " " + L.t("km per litre") } ?: L.t("Add two fill-ups to see it"))
+        SItem(L.t("Average consumption"), avg?.let { CarCare.fmtKmPerL(it) + " " + L.t("km per litre") } ?: L.t("Add two fill-ups to see it"))
+        SFieldItem(L.t("Amount paid (EGP)"), fPaid, number = true) { fPaid = it.filter { c -> c.isDigit() || c == '.' } }
+        SFieldItem(L.t("Price per litre (EGP)"), fPrice, number = true) { fPrice = it.filter { c -> c.isDigit() || c == '.' } }
+        SFieldItem(L.t("Odometer (km)"), fOdo, number = true) { fOdo = it.filter { c -> c.isDigit() || c == '.' } }
+        if (fMsg != null) SNote(fMsg!!)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SButton(L.t("Add fill-up"), primary = true) {
+                val paid = fPaid.toDoubleOrNull(); val price = fPrice.toDoubleOrNull(); val odo = fOdo.toDoubleOrNull()
+                val ok = paid != null && price != null && odo != null &&
+                    CarCare.addFillUp(prefs, CarCare.FillUp(System.currentTimeMillis(), odo, paid, price))
+                if (ok) { fPaid = ""; fPrice = ""; fOdo = ""; fMsg = L.t("Added") }
+                else fMsg = L.t("Check the numbers: the price must be above zero and the odometer further on than the last fill-up.")
+            }
+            if (log.isNotEmpty()) SButton(L.t("Clear log"), danger = true) { CarCare.clearFuelLog(prefs) }
+        }
+        log.take(10).forEach { f ->
+            SItem(
+                fmtDate.format(java.util.Date(f.t)) + " · " + CarCare.fmtOdo(f.odoKm) + " " + L.t("km"),
+                L.t("{0} litres · {1} EGP", CarCare.fmtLitres(f.liters), fmtEgp(f.paid)),
+            )
+        }
+    }
+
+    // ---- maintenance reminders
+    val odoRaw = prefs.s(PreferenceKeys.CAR_ODO, "")
+    val maintRaw = prefs.s(PreferenceKeys.CAR_MAINT, "") + prefs.s(PreferenceKeys.CAR_OIL_ODO, "") + prefs.s(PreferenceKeys.CAR_OIL_INTERVAL, "")
+    val odo = remember(odoRaw) { CarCare.odometerKm(prefs) }
+    val items = remember(maintRaw) { CarCare.maintItems(prefs) }
+    SGroup(L.t("Maintenance reminders"), footer = L.t("Due soon means within 500 km. Tap Done now after a service to start counting from the current odometer.")) {
+        if (odo <= 0) SNote(L.t("Type the current odometer above first, so the reminders can count."))
+        items.forEach { item -> MaintItemRow(prefs, engine, item, odo) }
+    }
+}
+
+@Composable
+private fun MaintItemRow(prefs: Prefs, engine: NavEngine, item: CarCare.MaintItem, odo: Double) {
+    var interval by remember(item.id, item.intervalKm) { mutableStateOf(item.intervalKm.toString()) }
+    val rem = CarCare.maintRemainingKm(item, odo)
+    val sub = when {
+        odo <= 0 -> L.t("Enter the odometer first")
+        item.lastOdoKm <= 0 -> L.t("Not recorded yet — due after {0} km from new", item.intervalKm)
+        rem == null -> ""
+        rem < 0 -> L.t("Due now — overdue by {0} km", -rem)
+        rem <= 500 -> L.t("Due soon — {0} km left", rem)
+        else -> L.t("{0} km left", rem)
+    }
+    SItemStacked(L.t(item.name), sub) {
+        SField(interval, { interval = it.filter { c -> c.isDigit() } }, number = true, width = 120.dp)
+        SButton(L.t("Save interval")) {
+            interval.toIntOrNull()?.let { CarCare.setMaint(prefs, item.id, it, item.lastOdoKm) }
+            engine.toast(L.t("Saved"), 2000)
+        }
+        SButton(L.t("Done now"), primary = true) {
+            if (odo > 0) {
+                if (item.id == "oil") CarCare.recordOilChange(prefs, odo, item.intervalKm)
+                else CarCare.setMaint(prefs, item.id, item.intervalKm, odo)
+                engine.toast(L.t("Recorded"), 2000)
+            } else engine.toast(L.t("Type the current odometer first"), 3000)
+        }
+    }
 }

@@ -456,6 +456,14 @@ internal object PreferenceKeys {
     const val PARKED_SPOT = "parkedspot"
     /** When you were last driving (wall-clock ms), so "Park here" still shows if the app was closed just after you stopped (#485). */
     const val LAST_DRIVING = "lastdriving"
+    /** Car care (1.0.1049): oil, fuel log, maintenance, last trip. */
+    const val CAR_OIL_INTERVAL = "car_oil_interval"
+    const val CAR_OIL_ODO = "car_oil_odo"
+    const val CAR_OIL_AT = "car_oil_at"
+    const val CAR_ODO = "car_odo"
+    const val CAR_FUEL_LOG = "car_fuel_log"
+    const val CAR_MAINT = "car_maint"
+    const val CAR_LAST_TRIP = "car_last_trip"
     /** Phone-to-car link: the pairing code, this device's part ("car" receives, "phone" sends), and the last message taken. */
     const val LINK_CODE = "linkcode"
     const val LINK_ROLE = "linkrole"

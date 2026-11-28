@@ -1012,6 +1012,17 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit) {
             exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
         ) { lastArr.value?.let { a -> ArrivalCard(engine, a) } }
 
+        // (a trip cut short: its summary, until it's dismissed)
+        val curTrip = engine.tripSummary
+        val lastTrip = remember { mutableStateOf(curTrip) }
+        if (curTrip != null) lastTrip.value = curTrip
+        AnimatedVisibility(
+            visible = curTrip != null,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(520)) { it } + fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+        ) { lastTrip.value?.let { s -> TripSummaryCard(engine, s) } }
+
         // ("Faster route found" is a strip across the top of the trip card: TripArea)
 
         AnimatedVisibility(engine.busy, modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp), enter = fadeIn(tween(160)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.7f), exit = fadeOut(tween(160))) {
@@ -2574,7 +2585,11 @@ private fun ParkedCard(engine: NavEngine) {
             Text(L.t("Your car"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(L.t("Parked {0}", ago) + (if (here != null) " · " + Geo.fmtDist(Geo.dist(here, spot), engine.imperial) else ""), color = c.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        // walking directions in another maps app (Horizon Nav plans driving routes, and its own links would have started a drive)
+        // (driving back to the car, on Horizon Nav's own route)
+        ImmPill(L.t("Drive back"), {
+            engine.startRoute(com.headunit.launcher.Place(L.t("Your car"), "", spot))
+        })
+        // walking directions in the app now (Walk mode)
         ImmPill(L.t("Walk back"), { engine.walkTo(spot, L.t("Your car"), car = true) }, filled = true)
         Box(Modifier.size(40.dp).clip(CircleShape).clickable { engine.prefs.put(PreferenceKeys.PARKED_SPOT, "") }, contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Close, L.t("Forget where you parked"), tint = c.sub, modifier = Modifier.size(22.dp))

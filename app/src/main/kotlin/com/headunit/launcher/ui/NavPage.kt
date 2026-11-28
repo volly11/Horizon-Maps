@@ -492,6 +492,8 @@ internal fun ArrivalCard(engine: NavEngine, a: ArrivalInfo, modifier: Modifier =
             ArrivalStat(Geo.fmtDist(a.dist, imp), "distance")
             ArrivalStat(Geo.fmtDur(a.secs), "time")
             ArrivalStat("${Math.round(a.avgMs * k)} ${if (imp) "mph" else "km/h"}", "average")
+            // (the fastest this trip went, 1.0.1049)
+            if (a.maxMs > 0.0) ArrivalStat("${Math.round(a.maxMs * k)} ${if (imp) "mph" else "km/h"}", L.t("max speed"))
             // what the drive really cost, from the distance driven (Settings › Places and trips › Live fuel cost, #316)
             a.fuelCost?.let { ArrivalStat(formatMoney(engine.prefs, it), L.t(if (engine.prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV") "charging" else "fuel")) }
         }
@@ -549,6 +551,29 @@ internal fun ArrivalCard(engine: NavEngine, a: ArrivalInfo, modifier: Modifier =
             if (engine.tripFrom != null && engine.prefs.b(PreferenceKeys.ROUTEBACK, true)) Pill(L.t("Route back"), false, { engine.routeBack() },
                 if (car) Modifier.carTap("arr-back") { engine.routeBack() } else Modifier)
             Pill(L.t("Done"), true, { engine.dismissArrival() }, if (car) Modifier.carTap("arr-done") { engine.dismissArrival() } else Modifier)
+        }
+    }
+}
+
+/** A trip cut short: how long it took, how far it went, how fast it went (1.0.1049). */
+@Composable
+internal fun TripSummaryCard(engine: NavEngine, s: com.headunit.launcher.CarCare.TripSummary, modifier: Modifier = Modifier) {
+    val c = LocalVw.current
+    val imp = engine.imperial
+    val k = if (imp) 2.23694 else 3.6
+    Column(
+        modifier.widthIn(min = 380.dp, max = 460.dp).floating(28.dp).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(L.t("Trip summary"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        if (s.dest.isNotBlank()) Text(s.dest, color = c.sub, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            ArrivalStat(Geo.fmtDur(s.durMin * 60.0), L.t("time"))
+            ArrivalStat(Geo.fmtDist(s.distKm * 1000.0, imp), L.t("distance"))
+            ArrivalStat("${Math.round(s.maxKmh * if (imp) 0.621371 else 1.0)} ${if (imp) "mph" else "km/h"}", L.t("max speed"))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Pill(L.t("Done"), true, { engine.dismissTripSummary() })
         }
     }
 }

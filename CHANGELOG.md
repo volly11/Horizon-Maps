@@ -9,6 +9,25 @@ Everything that has changed in Horizon Nav, newest first. Each version lists wha
 - Next services card: tap it to add the services as a stop on your way (it goes in its place among your other stops, and a small + shows it can be tapped)
 
 ### New
+- My car (Settings › My car): trip summary, oil change, fuel log and maintenance reminders
+- Trip summary: after every trip — when you arrive, or when you end the route — a card shows how long it took, how far you drove and the fastest you went; the last trip is kept in Settings › My car › Last trip
+- Oil change: type the odometer at the last change and how often to change it, and it counts down the exact kilometres left; a button records a change at the current odometer
+- Fuel log: each fill-up records what you paid, the price per litre and the odometer, and the next fill-up shows how many kilometres each litre gave you (distance divided by litres), plus the average; a fill-up with a wrong odometer or a zero price is refused so the figures stay exact
+- Maintenance reminders: engine oil every 5000 km, air filter every 10000 km, spark plugs every 20000 km, brake pads every 15000 km — each shows the kilometres left, warns within 500 km, and its interval can be changed
+- Share ETA now includes the distance left, not just the arrival time
+- Parked car: a Drive back button routes you back to the car on Horizon Nav's own route (beside Walk back)
+
+
+### Fixed
+- The bump alert now plays on its own player, apart from the turn instructions, so a turn can no longer cut the ring off — the ring (Radar's warn_bump sound) is heard, then Radar's voice, once
+- A traffic-jam report (the red circle with three cars) can now be tapped and removed like any other report — the tap used to ignore it, so it stayed on the map forever
+- The bump warning now rings with Radar's own alert sound (its warn_bump sound), then its recorded voice, instead of just speaking once with no ring
+- The bump warning repeats every 60 seconds while the bump is still ahead of you, and stops the moment you pass it (a passed bump is behind you, so the warning stops at once)
+- Offline search for a kind (مسجد، مستشفى، صيدلية…) now reads the whole list instead of just the indexed lines, so it finds every place of that kind even when its name doesn't carry the word — before, the word index only returned names containing the word, and the rest were missed
+
+## 1.0.1047 — 28 Nov 2026
+
+### New
 - Radar's voice for the fixed turn phrases: «لف يمين»، «لف شمال»، الدوران والرجوع والوصول بقت بصوت رادار المصري بدل صوت التليفون (أسماء الشوارع مش بتتسجل فبتتقال بصوت التليفون أو بتتشال، والشاشة بتعرضها)
 - Radar's voice for every other fixed warning the pack has a clip for: speed camera, recalculating, speed limit (by number), «خفف السرعة»، school zone, level crossing, and the voice test. What stays on the phone's voice is only what no clip can say: street names, exact minutes, driving hours, incident types, lorry limits, and «wrong way» / average-speed / ford warnings (no clips for those)
 - Offline search now finds a place by its kind: «مسجد» يجيب كل المساجد القريبة حتى لو اسمها مش فيه كلمة مسجد، ونفس الحكاية للمستشفى والصيدلية والكافيه والمطعم والبنزينة والمدرسة والبنك والموقف والسوق وغيرهم (حوالي 35 نوع)

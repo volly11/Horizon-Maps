@@ -302,4 +302,9 @@ private val allSettingsIndex = listOf(
     SettingRef("Your themes", "Themes you saved from Custom", "Your themes", 0),
     SettingRef("Text and button size", "The size of everything on screen", "Sizes", 13),
     SettingRef("Your places", "Your own labelled places: rename, reorder or remove", "Your places", 10),
+    SettingRef("My car", "Oil, fuel, maintenance, last trip", "My car", 18),
+    SettingRef("Oil change", "When to change the oil, from the odometer", "My car", 18),
+    SettingRef("Fuel log", "What you paid and how many kilometres each litre gave you", "My car", 18),
+    SettingRef("Maintenance reminders", "Oil, air filter, spark plugs, brake pads", "My car", 18),
+    SettingRef("Last trip", "The last drive: time, distance and top speed", "My car", 18),
 )

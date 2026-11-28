@@ -254,6 +254,12 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** Destination of a trip that was still running when the app last closed. */
     var resume by mutableStateOf<Place?>(null)
     private var navStartMs = 0L
+    /** The fastest this trip has gone (m/s), reset when navigation starts. */
+    private var routeMaxMs = 0.0
+    /** The last finished trip's summary, shown on its card after a cancelled route (arrival shows its own card). */
+    var tripSummary by mutableStateOf<CarCare.TripSummary?>(null)
+
+    fun dismissTripSummary() { tripSummary = null }
     /** When the last real GPS fix arrived (ms, wall clock; not a remembered position or the demo). */
     private var liveFixAt = 0L
     private var navStartDist = 0.0
@@ -1689,6 +1695,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (d in 3.0..200.0) { tripDist += d; tripMoving += 1.0 }
         }
         if (speed > tripMax) tripMax = speed
+        // (the trip's own top speed, for its summary when it ends: tripMax is since the app started, so it isn't this trip's)
+        if (navStartMs > 0L && speed > routeMaxMs) routeMaxMs = speed
         val firstFix = fix == null
         onPosition(realFix, firstFix || first)
         if (firstFix) {
@@ -3541,7 +3549,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // the other screen (phone or car) follows onto the same trip
         dest?.let { d -> try { RouteSync.started(this, d, via) } catch (e: Exception) { } }
         said.clear(); lastIdx = 0; initialRouteSnapPending = true; zoomOffset = 0.0
-        navStartMs = System.currentTimeMillis(); navStartDist = tripDist
+        navStartMs = System.currentTimeMillis(); navStartDist = tripDist; routeMaxMs = 0.0; tripSummary = null
         try { startDriven() } catch (e: Exception) { }
         lastFasterCheck = System.currentTimeMillis(); faster = null; lastTrafficAt = 0L
         dest?.let { d -> prefs.put(PreferenceKeys.RESUME, org.json.JSONObject().put("n", d.name).put("s", d.sub).put("la", d.pos.lat).put("lo", d.pos.lon).put("t", System.currentTimeMillis()).toString()) }
@@ -3818,6 +3826,18 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     fun endRoute() {
+        // (a trip cut short: its summary is kept for Settings › My car › Last trip, and shown on its card. Arrival
+        // already saved its own summary and cleared navStartMs, so this only fires for a cancelled route.)
+        if (navStartMs > 0L) {
+            val secsT = (System.currentTimeMillis() - navStartMs) / 1000.0
+            val dd = max(0.0, tripDist - navStartDist)
+            if (dd > 300.0) {
+                val s = CarCare.TripSummary(System.currentTimeMillis(), (secsT / 60).toInt(), dd / 1000.0, routeMaxMs * 3.6, dest?.name ?: "")
+                try { CarCare.saveLastTrip(prefs, s) } catch (e: Exception) { }
+                tripSummary = s
+            }
+            navStartMs = 0L
+        }
         // (what ended a trip under way, for the problem report: a route that ends by itself, as on carlb051's Home button, #226)
         if (route != null && !previewing) try { RouteEnds.note(ctx, if (isCar) "car" else "phone", dest?.let { d ->
             // (which kind of place only: the report never carries places)
@@ -6629,7 +6649,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         val e = eta ?: return null
         val d = dest ?: return null
         val link = String.format(java.util.Locale.US, "https://www.openstreetmap.org/?mlat=%.6f&mlon=%.6f#map=17/%.6f/%.6f", d.pos.lat, d.pos.lon, d.pos.lat, d.pos.lon)
-        return L.t("On my way to {0}, arriving about {1} ({2}).", d.name, e.arrive, Geo.fmtDur(e.secs)) + "\n" + link
+        return L.t("On my way to {0}, arriving about {1} ({2}, {3} to go).", d.name, e.arrive, Geo.fmtDur(e.secs), Geo.fmtDist(e.dist, imperial)) + "\n" + link
     }
 
     /** A place picked from the search results: its preview first (GPX tracks and saving Home / Work as before). */
@@ -7711,7 +7731,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 val secsT = (System.currentTimeMillis() - navStartMs) / 1000.0
                 val dd = max(0.0, tripDist - navStartDist)
                 val sideA = try { arrivalSide(r, r.steps.lastOrNull()?.maneuver ?: "") } catch (e: Exception) { "" }
-                val a = ArrivalInfo(dest, dest?.name ?: "Destination", dd, secsT, if (secsT > 0) dd / secsT else 0.0, sideA, if (liveFuelOn()) fuelCostOf(dd) else null)
+                val a = ArrivalInfo(dest, dest?.name ?: "Destination", dd, secsT, if (secsT > 0) dd / secsT else 0.0, sideA, if (liveFuelOn()) fuelCostOf(dd) else null, routeMaxMs)
                 try { finishDriven(dest?.name ?: L.t("Destination")) } catch (e: Exception) { }
                 // how long it really took, for next time ([JourneyTimes]; offline routes, real drives only)
                 val tf = tripFrom; val td = dest?.pos
@@ -7721,6 +7741,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 }
                 tripBase = 0.0
                 arrival = a
+                // (the trip's summary, kept for Settings › My car › Last trip)
+                try { CarCare.saveLastTrip(prefs, CarCare.TripSummary(System.currentTimeMillis(), (secsT / 60).toInt(), dd / 1000.0, routeMaxMs * 3.6, dest?.name ?: "")) } catch (e: Exception) { }
                 navStartMs = 0L
                 arrivalMoment(a)
                 scope.launch { delay(20_000); if (arrival === a) dismissArrival() }
