@@ -2176,6 +2176,8 @@ private fun PlayBanner(c: Vw, onClick: () -> Unit) {
 internal fun pinTurnCard(prefs: Prefs) {
     val plain = listOf(PreferenceKeys.CAR_TURN_ARROW, PreferenceKeys.CAR_TURN_WIDTH, PreferenceKeys.CAR_TURN_HEIGHT).all { prefs.i(it, 100) == 100 }
     prefs.put(PreferenceKeys.CAR_TURN_AT_SCALE, if (plain) 0 else prefs.i(PreferenceKeys.CARSCALE, 100).coerceIn(40, 300))
+}
+
 // ------------------------------------------------------------------ My car (1.0.1049)
 
 /** Egyptian pounds with no trailing zeros (500, not 500.00). */
