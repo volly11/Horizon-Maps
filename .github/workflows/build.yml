@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     # fork build number: upstream is 1.0.1044; this fork builds as run 1047 -> vc1147
     env:
-      HORIZON_RUN_NUMBER: "1049"
+      HORIZON_RUN_NUMBER: "1089"
 
     steps:
       - uses: actions/checkout@v5
